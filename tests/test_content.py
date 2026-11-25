@@ -166,16 +166,17 @@ def _pricing(d):
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda p: p["rate"]["large"].update(rate_min=80000), "не может расти"),
-    (lambda p: p["rate"]["large"].update(rate_max=30000), "rate_max"),
-    (lambda p: p["rate"]["large"].update(area=5), "large.area"),
-    (lambda p: p["rate"]["small"].update(rate_min="много"), "rate.small.rate_min"),
+    (lambda p: p["levels"][0].update(rate_max=20000), "rate_min ≤ rate_max"),
+    (lambda p: p["levels"][1].update(rate_min="много"), "ставки за м²"),
     (lambda p: p.update(levels=[]), "levels"),
-    (lambda p: p["levels"][1].update(id="standard"), "повторяется"),
-    (lambda p: p["levels"][0].update(factor=0), "factor"),
-    (lambda p: p["extras"][0].update(kind="magic"), "kind"),
-    (lambda p: p["extras"][2].update(min=500000), "min"),
-    (lambda p: p["open_sides"].update({"2": -1}), "open_sides"),
+    (lambda p: p["levels"][1].update(id="economy"), "повторяется"),
+    (lambda p: p["levels"][0].update(includes=["helipad"]), "includes"),
+    (lambda p: p["extras"][0].update(kind="percent"), "kind"),
+    (lambda p: p["extras"][1].update(min=500000), "min"),
+    (lambda p: p["open_sides"].update({"2": {"factor": -1}}), "open_sides.2"),
+    (lambda p: p["open_sides"]["1"].update(individual_levels=["gold"]), "individual_levels"),
+    (lambda p: p["small_area"].update(max="двадцать"), "small_area.max"),
+    (lambda p: p["small_area"].update(examples=[{"area": "6 м²"}]), "small_area.examples"),
     (lambda p: p.update(round=0), "round"),
 ])
 def test_pricing_mistakes_are_caught(content_dir, change, message):

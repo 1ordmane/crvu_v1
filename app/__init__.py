@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -44,6 +45,38 @@ def _display_width(path, mtime_ns, size):
             return (height if rotated else width), bool(exif.get_ifd(0x8825))
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None, False
+
+
+SVG_SIZE_RE = re.compile(r'<svg\b[^>]*>', re.S)
+
+
+@lru_cache(maxsize=256)
+def _image_size(path, mtime_ns, size):
+    """(ширина, высота) картинки; SVG — по width/height или viewBox корня. None — не прочитать."""
+    try:
+        if str(path).lower().endswith(".svg"):
+            head = Path(path).read_text(encoding="utf-8", errors="replace")[:4000]
+            tag = SVG_SIZE_RE.search(head)
+            attrs = dict(re.findall(r'\b(width|height|viewBox)="([^"]+)"', tag.group(0))) if tag else {}
+            if "viewBox" in attrs:
+                parts = [float(x) for x in re.split(r"[\s,]+", attrs["viewBox"].strip())]
+                w, h = parts[2], parts[3]
+            else:
+                w, h = float(attrs["width"].rstrip("px")), float(attrs["height"].rstrip("px"))
+        else:
+            with Image.open(path) as img:
+                w, h = img.size
+        return (round(w), round(h)) if w > 0 and h > 0 else None
+    except (OSError, ValueError, KeyError, IndexError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def image_size(path):
+    try:
+        stat = Path(path).stat()
+    except OSError:
+        return None
+    return _image_size(str(path), stat.st_mtime_ns, stat.st_size)
 
 
 def display_width(path):
@@ -146,6 +179,23 @@ def create_app(test_config=None):
     if app.config.get("TESTING") and "VIDEO_THUMBNAILS" not in (test_config or {}):
         app.config["VIDEO_THUMBNAILS"] = False
 
+    @app.template_filter("logo_info")
+    def logo_info(path):
+        """Логотип static/… или content/media/…: {width, height, shape}. Размер — для атрибутов <img>
+        (у ленивой картинки без размера ширина 0, и браузер её не загружает); shape — класс высоты по
+        пропорции: компактный выше, длинный ниже, чтобы разные логотипы выглядели соразмерно; очень
+        длинный (от 8 : 1) — на двойной плашке."""
+        if not isinstance(path, str) or ".." in Path(path).parts:
+            return {}
+        file = (Path(app.static_folder) / path.removeprefix("static/") if path.startswith("static/")
+                else Path(app.config["CONTENT_DIR"]) / "media" / path)
+        size = image_size(file)
+        if size is None:
+            return {}
+        ratio = size[0] / size[1]
+        return {"width": size[0], "height": size[1],
+                "shape": "is-compact" if ratio < 3 else "is-long is-wide" if ratio >= 8 else "is-long" if ratio >= 6 else ""}
+
     @app.template_filter("media_url")
     def media_url(path):
         """static/… — файл приложения, иначе путь от content/media/."""
@@ -231,7 +281,7 @@ def create_app(test_config=None):
         # Не ошибка, а напоминание перед публикацией: карточки без фото на сайте не видны
         notes = placeholder_notes(load_content(app.config["CONTENT_DIR"]), app.config["CONTENT_DIR"], app.static_folder)
         if notes:
-            click.echo("Перед публикацией добавьте фото (сейчас эти карточки на сайте не показываются):")
+            click.echo("Перед публикацией добавьте фото и логотипы (сейчас они на сайте не показываются):")
             for note in notes:
                 click.echo(f"• {note}")
 

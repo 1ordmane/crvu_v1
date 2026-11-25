@@ -53,20 +53,21 @@ def test_levels_and_extras_come_from_pricing(client):  # noqa: F811
     block = configurator(client.get("/").get_data(as_text=True))
 
     levels = re.findall(r'<input type="radio" name="level" value="([^"]+)"', block)
-    assert levels == ["standard", "custom", "premium"]
-    assert re.search(r'name="level" value="standard"[^>]*checked', block)
+    assert levels == ["economy", "exclusive", "premium"]
+    assert re.search(r'name="level" value="economy"[^>]*checked', block)
     assert len(re.findall(r'name="level"[^>]*checked', block)) == 1
-    for name in ("Стандарт", "Индивидуальный", "Премиум"):
+    for name in ("Эконом", "Эксклюзив", "Премиум"):
         assert f">{name}</span>" in block
+    assert ">Стандарт</span>" not in block                                  # «Стандарт» → «Эконом»
     extras = re.findall(r'<input type="checkbox" name="extras" value="([^"]+)"', block)
-    assert extras == ["second_level", "suspended", "led", "urgent"]
+    assert extras == ["second_level", "led", "suspended", "urgent_week"]
     assert not re.search(r'name="extras"[^>]*checked', block)             # по умолчанию — просто
-    for name in ("Второй уровень", "Подвесные конструкции", "LED-экраны", "Срочное производство"):
+    for name in ("Второй этаж", "LED-экран 3 × 2 м", "Подвесные точки", "Срок до монтажа меньше недели"):
         assert name in block
     # Дополнительные опции — в свёрнутом блоке, чтобы не перегружать панель
     assert re.search(r'<details class="cfg-more"[^>]*>\s*<summary', block)
     pricing = json.loads(unescape(re.search(r"data-pricing='([^']*)'", block).group(1)))
-    assert pricing["rate"]["small"] == {"area": 10, "rate_min": 70000}
+    assert [(lv["rate_min"], lv["rate_max"]) for lv in pricing["levels"]] == [(25000, 30000), (35000, 55000), (55000, 100000)]
 
 
 def test_estimate_block_button_and_honest_note(client):  # noqa: F811
@@ -74,13 +75,21 @@ def test_estimate_block_button_and_honest_note(client):  # noqa: F811
 
     result = block[block.index("data-estimate"):block.index('class="cfg-submit"')]
     assert "hidden" in re.search(r"<div[^>]*data-estimate[^>]*>", block).group(0)   # без JS расчёта нет
-    assert "Ориентировочный бюджет" in result
-    for part in ("data-est-area", "data-est-config", "data-est-rate", "data-est-total", "data-est-warning"):
+    assert "Предварительная оценка" in result
+    for part in ("data-est-area", "data-est-config", "data-est-rate", "data-est-total", "data-est-warning",
+                 "data-est-examples", "data-est-info"):
         assert part in result
     assert 'aria-live="polite"' in result
-    assert "не коммерческое предложение" in result
-    for word in ("аренда площади", "сборы организатора", "подключение", "подвес"):
-        assert word in result.lower(), word
+    assert ("Это предварительная оценка стоимости. Точное предложение подготовим по плану площадки и спецификации "
+            "стенда. Аренда площади, сборы организатора, подключения и услуги площадки рассчитываются отдельно.") in result
+    assert "Мебель, флористика, кейтеринг, промоперсонал, фото- и видеосъёмка — отдельный расчёт." in result
+    # Справочные примеры небольших стендов — скрыты до площади ≤ 20 м² и подписаны «не цена»
+    examples = re.search(r'<div class="cfg-examples" data-est-examples hidden>.*?</div>', result, re.S).group(0)
+    assert "не цена" in examples
+    assert "6–10 м² — от 500\u00a0000\u00a0₽" in examples and "около 20 м² — около 1\u00a0000\u00a0000\u00a0₽" in examples
+    # Не согласовано — не обещаем
+    for word in ("ндс", "под ключ", "коммерческое предложение"):
+        assert word not in result.lower(), word
     assert re.search(r'<button class="btn btn-primary btn-lg" type="submit"[^>]*>Обсудить проект</button>', block)
 
 

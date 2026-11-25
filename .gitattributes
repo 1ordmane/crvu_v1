@@ -1,0 +1,3 @@
+# Логотипы клиентов храним байт в байт (SHA-256 в SOURCES.md)
+app/static/img/clients/* -text
+app/static/img/clients/SOURCES.md text

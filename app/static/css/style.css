@@ -98,6 +98,12 @@
   --gauge-h: 3px;
 
   --radius-sm: 0.5rem;
+  /* Логотипы клиентов («Нам доверяют»): плашка и высота логотипа по пропорции (style.css → .client-logo) */
+  --client-tile: 3.25rem;
+  --client-tile-min: 7.5rem;
+  --client-logo-h: 1.75rem;
+  --client-logo-h-compact: 2.5rem;
+  --client-logo-h-long: 1.375rem;
   --radius-md: 0.875rem;
   --radius-lg: 1.5rem;
   --radius-pill: 999px;
@@ -1253,6 +1259,85 @@ main,
   margin-bottom: var(--space-5);
 }
 
+/* Логотипы клиентов: на телефоне — под заголовком, на компьютере — справа от него, по нижнему краю.
+   Каждый — на сплошной белой плашке с тонкой линией, как карточки видео: логотип читается над любым
+   кадром сцены, а файлы с белым фоном (без прозрачности) не выделяются. Высота — по пропорции файла
+   (фильтр logo_shape): компактные выше, длинные ниже, — чтобы разные логотипы были соразмерны */
+.reviews-head {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.reviews-head .section-head {
+  margin-bottom: 0;
+}
+
+/* Плашки одной ширины — ровные ряды при любом числе логотипов; очень длинный логотип — на двойной */
+.client-logos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--client-tile-min)), 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.client-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--client-tile);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.client-logo.is-wide {
+  grid-column: span 2;
+}
+
+/* Светлый логотип (plate: "dark" в home.json) — на тёмной плашке, иначе он теряется на белом */
+.client-logo.is-dark {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+/* Высота — по пропорции, ширина — не больше плашки: длинный логотип уменьшается целиком, без обрезки */
+.client-logo img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: var(--client-logo-h);
+  object-fit: contain;
+}
+
+.client-logo.is-compact img {
+  height: var(--client-logo-h-compact);
+}
+
+.client-logo.is-long img {
+  height: var(--client-logo-h-long);
+}
+
+/* Заглушка (запись без logo) — только при CRVU_SHOW_PLACEHOLDERS=1: пунктир и название, не логотип */
+.client-logo.is-placeholder {
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+@media (min-width: 1024px) {
+  .reviews-head.has-clients {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 36rem);
+    align-items: end;
+    gap: var(--space-6);
+  }
+}
+
 .review-grid {
   display: grid;
   gap: var(--space-4);
@@ -2207,6 +2292,25 @@ main,
 
 .cfg-note {
   margin: 0;
+  color: var(--on-scene-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.cfg-note[hidden],
+.cfg-examples[hidden] {
+  display: none;
+}
+
+/* Справочные примеры небольших стендов — мелко, как пояснения: это не расчёт и не цена */
+.cfg-examples {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cfg-examples-list {
+  margin: 0;
+  padding-left: var(--space-4);
   color: var(--on-scene-soft);
   font-size: var(--fs-xs);
   line-height: 1.45;

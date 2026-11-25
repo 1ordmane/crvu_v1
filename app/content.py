@@ -33,6 +33,8 @@ STATUSES = {"published", "draft"}
 FEATURED_MAX = 6
 # Карточки видеоотзывов на главной: не больше, чем помещается в два ряда по три
 REVIEWS_MAX = 6
+# Логотипы клиентов в блоке reviews (clients)
+CLIENTS_MAX = 12
 FAQ_MAX = 20
 
 
@@ -294,7 +296,9 @@ def validate_content(content_dir, static_dir):
     return validate_data(data, content_dir, static_dir)
 
 
-PRICE_KINDS = {"percent", "urgent", "fixed"}
+# Опции оценки: fixed — сумма за штуку к итогу, info — цена за единицу без добавления к итогу,
+# individual — нужен индивидуальный расчёт (итог не показывается)
+PRICE_KINDS = {"fixed", "info", "individual"}
 PRICE_ID_RE = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
 
 
@@ -303,7 +307,7 @@ def _num(v):
 
 
 def check_pricing(p, where):
-    """Параметры ориентира бюджета (формула — static/js/stand-price.js) → список ошибок."""
+    """Параметры предварительной оценки (расчёт — static/js/stand-price.js) → список ошибок."""
     if not isinstance(p, dict):
         return [f"{where}: ожидается объект"]
     errors = []
@@ -312,41 +316,52 @@ def check_pricing(p, where):
         if not cond:
             errors.append(f"{where}: {message}")
 
-    rate = p.get("rate") if isinstance(p.get("rate"), dict) else {}
-    small = rate.get("small") if isinstance(rate.get("small"), dict) else {}
-    large = rate.get("large") if isinstance(rate.get("large"), dict) else {}
-    for name, part, keys in (("small", small, ("area", "rate_min")), ("large", large, ("area", "rate_min", "rate_max"))):
-        for key in keys:
-            need(_num(part.get(key)) and part[key] > 0, f"rate.{name}.{key} — положительное число")
-    if not errors:
-        need(large["area"] > small["area"], "rate.large.area должна быть больше rate.small.area")
-        need(large["rate_min"] <= small["rate_min"],
-             "ставка за м² не может расти с площадью: rate.large.rate_min ≤ rate.small.rate_min")
-        need(large["rate_max"] >= large["rate_min"], "rate.large.rate_max не меньше rate_min")
-
-    sides = p.get("open_sides", {})
-    need(isinstance(sides, dict) and all(_num(sides.get(k)) and sides[k] > 0 for k in ("1", "2", "3", "4")),
-         "open_sides — положительные множители для «1», «2», «3», «4»")
-
     levels = p.get("levels")
     need(isinstance(levels, list) and levels, "levels — непустой список уровней")
-    ids = []
+    ids, level_ids = [], []
     for lv in levels if isinstance(levels, list) else []:
         lv = lv if isinstance(lv, dict) else {}
         ids.append(lv.get("id"))
+        level_ids.append(lv.get("id"))
         need(PRICE_ID_RE.match(str(lv.get("id") or "")) and str(lv.get("name") or "").strip(),
              f"levels: «{lv.get('id')}» — нужны id (латиница) и name")
-        need(_num(lv.get("factor")) and lv["factor"] > 0, f"levels: «{lv.get('id')}» — factor больше 0")
+        need(_num(lv.get("rate_min")) and _num(lv.get("rate_max")) and 0 < lv["rate_min"] <= lv["rate_max"],
+             f"levels: «{lv.get('id')}» — ставки за м²: 0 < rate_min ≤ rate_max")
+        need(isinstance(lv.get("includes", []), list), f"levels: «{lv.get('id')}» — includes — список id опций")
+
+    small = p.get("small_area", {})
+    need(isinstance(small, dict) and (_num(small.get("max", 0)) and small.get("max", 0) >= 0),
+         "small_area.max — площадь в м² (0 — без порога)")
+    examples = small.get("examples", []) if isinstance(small, dict) else []
+    need(isinstance(examples, list) and all(isinstance(x, dict) and str(x.get("area") or "").strip()
+                                            and str(x.get("price") or "").strip() for x in examples),
+         "small_area.examples — список {area, price} (справочные примеры, текстом)")
+
+    sides = p.get("open_sides", {})
+    for key in ("1", "2", "3", "4"):
+        side = sides.get(key) if isinstance(sides, dict) else None
+        side = side if isinstance(side, dict) else {}
+        need(side.get("individual") is True or (_num(side.get("factor")) and side["factor"] > 0),
+             f"open_sides.{key} — factor больше 0 или individual: true")
+        need(set(side.get("individual_levels", [])) <= set(level_ids),
+             f"open_sides.{key}.individual_levels — только id уровней")
+
     extras = p.get("extras", [])
     need(isinstance(extras, list), "extras — список")
+    extra_ids = []
     for e in extras if isinstance(extras, list) else []:
         e = e if isinstance(e, dict) else {}
         ids.append(e.get("id"))
+        extra_ids.append(e.get("id"))
         need(PRICE_ID_RE.match(str(e.get("id") or "")) and str(e.get("name") or "").strip(),
              f"extras: «{e.get('id')}» — нужны id (латиница) и name")
         need(e.get("kind") in PRICE_KINDS, f"extras: «{e.get('id')}» — kind: {', '.join(sorted(PRICE_KINDS))}")
-        need(_num(e.get("min")) and _num(e.get("max")) and 0 <= e["min"] <= e["max"],
-             f"extras: «{e.get('id')}» — 0 ≤ min ≤ max")
+        if e.get("kind") in ("fixed", "info"):
+            need(_num(e.get("min")) and _num(e.get("max")) and 0 <= e["min"] <= e["max"],
+                 f"extras: «{e.get('id')}» — 0 ≤ min ≤ max")
+    for lv in levels if isinstance(levels, list) else []:
+        if isinstance(lv, dict) and isinstance(lv.get("includes"), list):
+            need(set(lv["includes"]) <= set(extra_ids), f"levels: «{lv.get('id')}» — includes: только id опций")
     dup = sorted({i for i in ids if i and ids.count(i) > 1})
     need(not dup, f"id повторяется: {', '.join(map(str, dup))}")
     need(isinstance(p.get("round", 10000), int) and p.get("round", 10000) > 0, "round — целое число рублей больше 0")
@@ -416,6 +431,21 @@ def validate_data(data, content_dir, static_dir):
                 if isinstance(items, list) else []
             need(len(linked) <= 3 and len(set(linked)) == len(linked),
                  f"{where}: на главной — до 3 разных видео")
+            # Логотипы клиентов справа от заголовка: name — подпись, logo — файл (static/… или content/media/…)
+            clients = s.get("clients", [])
+            need(isinstance(clients, list) and len(clients) <= CLIENTS_MAX,
+                 f"{where}: clients — список не больше {CLIENTS_MAX} логотипов")
+            for j, c in enumerate(clients if isinstance(clients, list) else []):
+                ok = isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"].strip()
+                need(ok, f"{where}: клиент {j + 1} — нужно name (название компании)")
+                logo = c.get("logo") if isinstance(c, dict) else None
+                if logo is not None:
+                    safe = isinstance(logo, str) and ".." not in Path(logo).parts and not Path(logo).is_absolute()
+                    need(safe, f"{where}: клиент {j + 1} — logo: относительный путь без ..")
+                    need(safe and media_path_exists(content_dir, static_dir, logo),
+                         f"{where}: клиент {j + 1} — файл «{logo}» не найден")
+                need(not isinstance(c, dict) or c.get("plate") in (None, "dark"),
+                     f"{where}: клиент {j + 1} — plate: только \"dark\"")
         if s.get("type") == "configurator":
             area = s.get("area", {})
             lo, hi, default = area.get("min"), area.get("max"), area.get("default")

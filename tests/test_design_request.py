@@ -272,16 +272,25 @@ def test_old_requests_without_calculator_fields_stay_valid():
 
 
 def test_calculator_request_is_saved_and_shown_in_admin(site, requests_dir):
-    response = send(site.test_client(), budget="", level="custom", extras="led",
+    response = send(site.test_client(), budget="", level="exclusive", extras="led",
                     estimate_min="1 920 000", estimate_max="2 830 000")
     assert response.get_json() == {"ok": True}
     [saved] = list_requests(requests_dir)
-    assert saved["stand"]["level"] == "Индивидуальный" and saved["stand"]["extras"] == ["LED-экраны"]
+    assert saved["stand"]["level"] == "Эксклюзив" and saved["stand"]["extras"] == ["LED-экран 3 × 2 м"]
     assert saved["stand"]["estimate"] == {"min": 1920000, "max": 2830000}
 
     client = site.test_client()
     log_in(client)
     html = client.get("/admin/requests").get_data(as_text=True)
-    assert "Индивидуальный" in html and "LED-экраны" in html
+    assert "Эксклюзив" in html and "LED-экран 3 × 2 м" in html
     assert "1 920 000 – 2 830 000 ₽" in html and "ориентир с сайта" in html
     assert "Бюджет" not in html.split("request-stand", 1)[1]       # клиент свой бюджет не указал
+
+
+def test_individual_estimate_request_keeps_level_and_extras_without_a_sum(site, requests_dir):
+    # Индивидуальный расчёт (например, срок меньше недели): сайт не присылает суммы — и её нет в заявке
+    response = send(site.test_client(), budget="", level="economy", extras="urgent_week")
+    assert response.get_json() == {"ok": True}
+    [saved] = list_requests(requests_dir)
+    assert saved["stand"]["level"] == "Эконом" and saved["stand"]["extras"] == ["Срок до монтажа меньше недели"]
+    assert "estimate" not in saved["stand"]

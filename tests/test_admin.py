@@ -864,13 +864,13 @@ def test_pricing_names_are_edited_but_numbers_stay(admin, app, content_dir):
     before = read(content_dir, "home")["sections"][1]["pricing"]
     assert save_group(admin, "section-configurator", {
         "sections.1.pricing.levels.1.name": "Авторский",
-        "sections.1.pricing.extras.2.name": "Светодиодные экраны",
-        "sections.1.pricing.levels.1.factor": "99",
+        "sections.1.pricing.extras.1.name": "Светодиодные экраны",
+        "sections.1.pricing.levels.1.rate_min": "99",
     }).status_code == 302
     after = read(content_dir, "home")["sections"][1]["pricing"]
-    assert after["levels"][1]["name"] == "Авторский" and after["extras"][2]["name"] == "Светодиодные экраны"
-    assert after["levels"][1]["factor"] == before["levels"][1]["factor"]
-    assert after["rate"] == before["rate"] and after["open_sides"] == before["open_sides"]
+    assert after["levels"][1]["name"] == "Авторский" and after["extras"][1]["name"] == "Светодиодные экраны"
+    assert after["levels"][1]["rate_min"] == before["levels"][1]["rate_min"]
+    assert after["small_area"] == before["small_area"] and after["open_sides"] == before["open_sides"]
     html = app.test_client().get("/").get_data(as_text=True)
     assert ">Авторский</span>" in html and ">Светодиодные экраны</span>" in html
 

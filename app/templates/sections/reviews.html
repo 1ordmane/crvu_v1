@@ -9,12 +9,31 @@
   "placeholder": section.placeholder or "Скоро здесь будет видео",
   "caption": section.caption or "Видеоотзыв клиента",
 } %}
+{#- Логотипы клиентов — справа от заголовка (на узком экране — под ним): section.clients, файлы —
+    static/img/clients/ (официальные, без изменений; источники — SOURCES.md). plate: "dark" — тёмная
+    плашка для светлого логотипа. Запись без logo — заглушка: видна только при CRVU_SHOW_PLACEHOLDERS=1 #}
+{%- set clients = (section.clients if section.clients is sequence else [])|select("mapping")|list %}
+{%- set shown_clients = clients|selectattr("logo")|list if not config.SHOW_PLACEHOLDERS else clients %}
   <section class="section reviews is-paper" id="{{ section.id }}" aria-labelledby="{{ section.id }}-title">
     <div class="container">
-      <div class="section-head">
-        <h2 class="section-title" id="{{ section.id }}-title"{{ edit(section, "title") }}>{{ section.title }}</h2>
-        {%- if section.lead %}
-        <p class="section-lead"{{ edit(section, "lead") }}>{{ section.lead }}</p>
+      <div class="reviews-head{% if shown_clients %} has-clients{% endif %}">
+        <div class="section-head">
+          <h2 class="section-title" id="{{ section.id }}-title"{{ edit(section, "title") }}>{{ section.title }}</h2>
+          {%- if section.lead %}
+          <p class="section-lead"{{ edit(section, "lead") }}>{{ section.lead }}</p>
+          {%- endif %}
+        </div>
+        {%- if shown_clients %}
+        <ul class="client-logos" aria-label="{{ section.clients_label or 'Наши клиенты' }}">
+          {%- for c in shown_clients %}
+          {%- if c.logo %}
+          {%- set info = c.logo|logo_info %}
+          <li class="client-logo{% if info.shape %} {{ info.shape }}{% endif %}{% if c.plate == 'dark' %} is-dark{% endif %}"><img src="{{ c.logo|media_url }}" alt="{{ c.name }}"{% if info.width %} width="{{ info.width }}" height="{{ info.height }}"{% endif %} loading="lazy" decoding="async"></li>
+          {%- else %}
+          <li class="client-logo is-placeholder" data-placeholder>{{ c.name }}: логотип не задан</li>
+          {%- endif %}
+          {%- endfor %}
+        </ul>
         {%- endif %}
       </div>
       {%- set chosen = video_cards.featured if video_cards and video_cards.featured|select|list else [] %}

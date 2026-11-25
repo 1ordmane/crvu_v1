@@ -3,11 +3,15 @@
     Пределы — из area.min / area.max: площадь не выходит за них. Расчёт плана — static/js/stand-plan.js.
     Типы — из section.types; тип с deck (второй этаж) и список options в конфигураторе больше не
     используются: записи в home.json остаются, но на сайт не выводятся.
-    Ориентир бюджета — из section.pricing (уровни, опции, параметры формулы); считает его
-    static/js/stand-price.js. Без pricing блока ориентира, уровней и опций нет. #}
+    Предварительная оценка — из section.pricing (уровни, ставки, коэффициенты, опции); считает её
+    static/js/stand-price.js. Без pricing блока оценки, уровней и опций нет. Нерешённые случаи
+    (небольшая площадь, неутверждённый коэффициент, второй этаж, срок меньше недели) — без суммы:
+    «индивидуальный расчёт». НДС и «под ключ» в оценке не упоминаются — они не согласованы. #}
 {%- set pricing = section.pricing if section.pricing is mapping else none %}
 {%- set levels = (pricing.levels if pricing and pricing.levels is sequence else [])|select("mapping")|list %}
 {%- set extras = (pricing.extras if pricing and pricing.extras is sequence else [])|select("mapping")|list %}
+{%- set small_area = pricing.small_area if pricing and pricing.small_area is mapping else {} %}
+{%- set examples = (small_area.examples if small_area.examples is sequence else [])|select("mapping")|list %}
 {%- set area = section.area or {} %}
 {%- set area_min, area_max = area.min or 9, area.max or 300 %}
 {%- set side = [[((area.default or area_min) ** 0.5)|round|int, 1]|max, area_max]|min %}
@@ -23,12 +27,14 @@
   "level": section.level_label or "Уровень сложности",
   "more": section.extras_label or "Дополнительные опции",
   "more_hint": section.extras_hint or "по желанию",
-  "result": section.result_title or "Ориентировочный бюджет",
+  "result": section.result_title or "Предварительная оценка",
   "result_area": section.result_area or "Площадь",
   "result_config": section.result_config or "Конфигурация",
   "result_rate": section.result_rate or "За м²",
-  "result_total": section.result_total or "Итого",
-  "note": section.estimate_note or "Предварительный ориентир, не коммерческое предложение. Итоговая стоимость зависит от утверждённого дизайна, материалов, сложности конструкции и объёма работ. Аренда площади, сборы организатора, подключение электричества, воды и интернета, подвесные точки и другие расходы площадки оплачиваются отдельно.",
+  "result_total": section.result_total or "Предварительно",
+  "note": section.estimate_note or "Это предварительная оценка стоимости. Точное предложение подготовим по плану площадки и спецификации стенда. Аренда площади, сборы организатора, подключения и услуги площадки рассчитываются отдельно.",
+  "separate": section.separate_note or "Мебель, флористика, кейтеринг, промоперсонал, фото- и видеосъёмка — отдельный расчёт.",
+  "examples": section.small_examples_title or "Для ориентира, не цена и не расчёт — примеры небольших стендов:",
   "scale": section.plan_scale or "1 клетка = 1 × 1 м",
 } %}
 {%- set js_texts = {
@@ -43,9 +49,15 @@
   "config": section.result_config_value or "{type}, {level}",
   "level_line": section.level_summary or "Уровень: {level}",
   "extras_line": section.extras_summary or "Опции: {extras}",
-  "estimate_line": section.estimate_summary or "Ориентир бюджета: {range} (предварительно)",
-  "engineering": section.engineering_note or "{names}: нужен инженерный расчёт, поэтому показана только нижняя граница.",
-  "open_ended": section.open_ended_note or "Для этого уровня верхнюю границу определяет проект.",
+  "estimate_line": section.estimate_summary or "Предварительная оценка: {range}",
+  "estimate_individual": section.estimate_individual_summary or "Предварительная оценка: нужен индивидуальный расчёт",
+  "individual": section.individual_label or "Индивидуальный расчёт",
+  "individual_small": section.individual_small_note or "Стенды до {max} м² включительно считаются индивидуально.",
+  "individual_layout": section.individual_layout_note or "Конфигурация «{type}», уровень «{level}»: коэффициент не утверждён — нужен индивидуальный расчёт.",
+  "individual_extras": section.individual_extras_note or "{names}: нужен индивидуальный расчёт.",
+  "open_ended": section.open_ended_note or "Верхняя граница для этого уровня ориентировочная — итоговая сумма может быть выше.",
+  "included": section.included_note or "{names}: входит в выбранный пакет, отдельно не добавлено.",
+  "info": section.info_note or "{name}: {range} {unit}.",
   "more_count": section.extras_count or "выбрано: {n}",
 } %}
   <section class="section configurator is-paper" id="{{ section.id }}" aria-labelledby="{{ section.id }}-title">
@@ -138,7 +150,21 @@
           </dl>
           <p class="cfg-total"><span{{ edit(section, "result_total") }}>{{ t.result_total }}</span> <output class="cfg-total-value" data-est-total aria-live="polite"></output></p>
           <p class="cfg-warning" data-est-warning hidden></p>
+          {#- Справочные примеры для небольших стендов — только когда площадь требует индивидуального расчёта #}
+          {%- if examples %}
+          <div class="cfg-examples" data-est-examples hidden>
+            <p class="cfg-note"{{ edit(section, "small_examples_title") }}>{{ t.examples }}</p>
+            <ul class="cfg-examples-list">
+              {%- for ex in examples %}
+              <li>{{ ex.area }} — {{ ex.price }}</li>
+              {%- endfor %}
+            </ul>
+          </div>
+          {%- endif %}
+          {#- Пояснения к выбранным опциям: цена за единицу, что входит в пакет, условия #}
+          <p class="cfg-note" data-est-info hidden></p>
           <p class="cfg-note" data-est-notes{{ edit(section, "estimate_note") }}>{{ t.note }}</p>
+          <p class="cfg-note"{{ edit(section, "separate_note") }}>{{ t.separate }}</p>
         </div>
         {%- endif %}
 

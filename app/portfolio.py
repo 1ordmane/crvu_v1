@@ -238,7 +238,7 @@ def featured_cards(items, projects, media_dir, static_dir=None, show_placeholder
 
 
 def placeholder_notes(content, content_dir, static_dir):
-    """Карточки главной, которые пока остаются заглушками (нет фото), — для check-content."""
+    """Карточки главной без фото и логотипы клиентов без файла — заглушки, для check-content."""
     media_dir = Path(content_dir) / "media"
     projects = content["portfolio"].get("projects", [])
     notes = []
@@ -248,4 +248,11 @@ def placeholder_notes(content, content_dir, static_dir):
         for n, card in enumerate(featured_cards(s.get("items", []), projects, media_dir, static_dir, True), 1):
             if card["placeholder"]:
                 notes.append(f"home.json, блок «{s.get('id')}»: карточка {n} без фото")
+    # Логотипы клиентов без файла — заглушки (на сайте не показываются)
+    for s in visible(content["home"].get("sections", [])):
+        if s.get("type") != "reviews" or not isinstance(s.get("clients"), list):
+            continue
+        for c in s["clients"]:
+            if isinstance(c, dict) and c.get("name") and not c.get("logo"):
+                notes.append(f"home.json, блок «{s.get('id')}»: логотип «{c['name']}» не задан")
     return notes

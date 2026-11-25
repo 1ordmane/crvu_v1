@@ -206,8 +206,8 @@ def section_group(home, index):
               hint="{type}, {length}, {width}, {area} — тип, длина, ширина, площадь."),
             f(at + ("request_intro",), "Первая строка заявки", default="Хочу дизайн-проект стенда:"),
         )))
-        parts.append(("Ориентир бюджета", (
-            f(at + ("result_title",), "Заголовок", default="Ориентировочный бюджет"),
+        parts.append(("Предварительная оценка", (
+            f(at + ("result_title",), "Заголовок", default="Предварительная оценка"),
             f(at + ("result_area",), "Подпись площади", default="Площадь"),
             f(at + ("result_area_value",), "Площадь и размер", default="{area} м² ({length} × {width} м)",
               hint="{area}, {length}, {width} — площадь и стороны."),
@@ -215,21 +215,37 @@ def section_group(home, index):
             f(at + ("result_config_value",), "Конфигурация", default="{type}, {level}",
               hint="{type} — тип стенда, {level} — уровень."),
             f(at + ("result_rate",), "Подпись цены за м²", default="За м²"),
-            f(at + ("result_total",), "Подпись итога", default="Итого"),
-            f(at + ("engineering_note",), "Нужен инженерный расчёт", "text", TEXT_MAX,
-              default="{names}: нужен инженерный расчёт, поэтому показана только нижняя граница.",
-              hint="{names} — выбранные опции."),
-            f(at + ("open_ended_note",), "Уровень без верхней границы", "text", TEXT_MAX,
-              default="Для этого уровня верхнюю границу определяет проект."),
+            f(at + ("result_total",), "Подпись итога", default="Предварительно"),
+            f(at + ("individual_label",), "Вместо суммы", default="Индивидуальный расчёт"),
+            f(at + ("individual_small_note",), "Небольшая площадь", "text", TEXT_MAX,
+              default="Стенды до {max} м² включительно считаются индивидуально.",
+              hint="{max} — порог площади из home.json → pricing.small_area.max."),
+            f(at + ("small_examples_title",), "Заголовок справочных примеров", "text", TEXT_MAX,
+              default="Для ориентира, не цена и не расчёт — примеры небольших стендов:",
+              hint="Сами примеры — в home.json → pricing.small_area.examples."),
+            f(at + ("individual_layout_note",), "Конфигурация без утверждённого коэффициента", "text", TEXT_MAX,
+              default="Конфигурация «{type}», уровень «{level}»: коэффициент не утверждён — нужен индивидуальный расчёт.",
+              hint="{type} — тип стенда, {level} — уровень."),
+            f(at + ("individual_extras_note",), "Опции с индивидуальным расчётом", "text", TEXT_MAX,
+              default="{names}: нужен индивидуальный расчёт.", hint="{names} — выбранные опции."),
+            f(at + ("open_ended_note",), "Уровень с ориентировочным верхом", "text", TEXT_MAX,
+              default="Верхняя граница для этого уровня ориентировочная — итоговая сумма может быть выше."),
+            f(at + ("included_note",), "Опция входит в пакет", "text", TEXT_MAX,
+              default="{names}: входит в выбранный пакет, отдельно не добавлено.", hint="{names} — опции."),
+            f(at + ("info_note",), "Цена за единицу", default="{name}: {range} {unit}.",
+              hint="{name} — опция, {range} — цена, {unit} — единица (например, «за точку»)."),
             f(at + ("estimate_note",), "Пояснение под расчётом", "text", TEXT_MAX,
-              default="Предварительный ориентир, не коммерческое предложение. Итоговая стоимость зависит от "
-                      "утверждённого дизайна, материалов, сложности конструкции и объёма работ. Аренда площади, "
-                      "сборы организатора, подключение электричества, воды и интернета, подвесные точки и другие "
-                      "расходы площадки оплачиваются отдельно."),
+              default="Это предварительная оценка стоимости. Точное предложение подготовим по плану площадки и "
+                      "спецификации стенда. Аренда площади, сборы организатора, подключения и услуги площадки "
+                      "рассчитываются отдельно."),
+            f(at + ("separate_note",), "Что считается отдельно", "text", TEXT_MAX,
+              default="Мебель, флористика, кейтеринг, промоперсонал, фото- и видеосъёмка — отдельный расчёт."),
             f(at + ("level_summary",), "Заявка: уровень", default="Уровень: {level}"),
             f(at + ("extras_summary",), "Заявка: опции", default="Опции: {extras}"),
-            f(at + ("estimate_summary",), "Заявка: ориентир", default="Ориентир бюджета: {range} (предварительно)",
+            f(at + ("estimate_summary",), "Заявка: оценка", default="Предварительная оценка: {range}",
               hint="{range} — диапазон в рублях."),
+            f(at + ("estimate_individual_summary",), "Заявка: индивидуальный расчёт",
+              default="Предварительная оценка: нужен индивидуальный расчёт"),
         )))
         # Названия и описания уровней и опций; числа формулы — только в home.json → pricing
         pricing = s.get("pricing") if isinstance(s.get("pricing"), dict) else {}
@@ -240,7 +256,7 @@ def section_group(home, index):
                     f(at + ("pricing", "levels", j, "text"), "Описание", "text", TEXT_MAX),
                 )))
         extras = tuple(f(at + ("pricing", "extras", j, "name"), f"Опция {j + 1}", required=True,
-                         hint="Надбавка и тип опции задаются в home.json → pricing.")
+                         hint="Цена и вид опции задаются в home.json → pricing.")
                        for j, e in enumerate(_list(pricing.get("extras"))) if isinstance(e, dict))
         if extras:
             parts.append(("Дополнительные опции", extras))

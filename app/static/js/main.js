@@ -1135,6 +1135,8 @@
       rate: result.querySelector("[data-est-rate]"),
       total: result.querySelector("[data-est-total]"),
       warning: result.querySelector("[data-est-warning]"),
+      examples: result.querySelector("[data-est-examples]"),
+      info: result.querySelector("[data-est-info]"),
     };
     const hint = form.querySelector("[data-size-hint]");
     const floor = document.querySelector("[data-plan-floor]");
@@ -1191,14 +1193,27 @@
       if (e) {
         lines.push(plan.fill(text("level_line", "Уровень: {level}"), { level: e.level }));
         if (e.extras.length) lines.push(plan.fill(text("extras_line", "Опции: {extras}"), { extras: e.extras.join(", ") }));
-        lines.push(plan.fill(text("estimate_line", "Ориентир бюджета: {range} (предварительно)"),
-          { range: price.formatRange(e.totalMin, e.totalMax) }));
+        lines.push(e.individual
+          ? text("estimate_individual", "Предварительная оценка: нужен индивидуальный расчёт")
+          : plan.fill(text("estimate_line", "Предварительная оценка: {range}"),
+            { range: price.formatRange(e.totalMin, e.totalMax, e.openEnded) }));
       }
       return lines;
     }
 
-    // Блок ориентира: площадь, конфигурация, ставка за м² и итог — диапазоном; без верхней
-    // границы — «от …» и пояснение, почему (инженерный расчёт или уровень «по проекту»)
+    // Почему нужен индивидуальный расчёт — по причинам из stand-price.js
+    function reasonText(r, s, e) {
+      if (r.kind === "small") return plan.fill(text("individual_small", "Стенды до {max} м² включительно считаются индивидуально."), { max: plan.formatSize(r.max) });
+      if (r.kind === "layout") {
+        return plan.fill(text("individual_layout", "Конфигурация «{type}», уровень «{level}»: коэффициент не утверждён — нужен индивидуальный расчёт."),
+          { type: s.type, level: e.level });
+      }
+      return plan.fill(text("individual_extras", "{names}: нужен индивидуальный расчёт."), { names: r.names.join(", ") });
+    }
+
+    // Блок оценки: площадь, конфигурация, ставка за м² и итог — диапазоном. Где правило не утверждено —
+    // «Индивидуальный расчёт» без суммы и причина; до small_area.max — справочные примеры (не цена).
+    // У уровня с открытым верхом — «…+ ₽» и пояснение, что итог может быть выше
     function showEstimate(s) {
       if (!result) return;
       const e = s.estimate;
@@ -1209,15 +1224,31 @@
       });
       est.config.textContent = plan.fill(text("config", "{type}, {level}"), { type: s.type, level: e.level }) +
         (e.extras.length ? " + " + e.extras.join(", ") : "");
-      est.rate.textContent = price.formatRange(e.rateMin, e.rateMax);
-      const total = price.formatRange(e.totalMin, e.totalMax);
+      const individual = text("individual", "Индивидуальный расчёт");
+      est.rate.textContent = e.individual ? individual : price.formatRange(e.rateMin, e.rateMax, e.openEnded) + "/м²";
+      const total = e.individual ? individual : price.formatRange(e.totalMin, e.totalMax, e.openEnded);
       if (est.total.textContent !== total) est.total.textContent = total;
-      const warning = e.engineering.length
-        ? plan.fill(text("engineering", "{names}: нужен инженерный расчёт, поэтому показана только нижняя граница."),
-          { names: e.engineering.join(", ") })
-        : e.openEnded ? text("open_ended", "Для этого уровня верхнюю границу определяет проект.") : "";
+      const warning = e.individual
+        ? e.reasons.map((r) => reasonText(r, s, e)).join(" ")
+        : e.openEnded ? text("open_ended", "Верхняя граница для этого уровня ориентировочная — итоговая сумма может быть выше.") : "";
       est.warning.textContent = warning;
       est.warning.hidden = !warning;
+      if (est.examples) est.examples.hidden = !e.reasons.some((r) => r.kind === "small");
+      if (est.info) {
+        const notes = [];
+        if (e.included.length) notes.push(plan.fill(text("included", "{names}: входит в выбранный пакет, отдельно не добавлено."), { names: e.included.join(", ") }));
+        e.info.forEach((i) => {
+          notes.push(plan.fill(text("info", "{name}: {range} {unit}."), { name: i.name, range: price.formatRange(i.min, i.max), unit: i.unit }).replace(/ \./, "."));
+          if (i.note) notes.push(i.note);
+        });
+        // Условия выбранных опций: экран (если не входит в пакет) и опции с индивидуальным расчётом
+        (pricing.extras || []).forEach((x) => {
+          if (!x || !x.note || !s.extras.includes(x.id)) return;
+          if ((x.kind === "fixed" && !e.included.includes(x.name)) || x.kind === "individual") notes.push(x.note);
+        });
+        est.info.textContent = notes.join(" ");
+        est.info.hidden = !notes.length;
+      }
     }
 
     function setRect(el, r) {
@@ -1364,12 +1395,11 @@
       return {
         params: Object.assign(
           { length: plan.formatSize(s.length), width: plan.formatSize(s.width), type: s.type },
-          s.estimate ? {
-            level: s.level,
-            extras: s.extras.join(","),
+          // Индивидуальный расчёт — без суммы: в заявку уходят только уровень и опции
+          s.estimate ? Object.assign({ level: s.level, extras: s.extras.join(",") }, s.estimate.individual ? {} : {
             estimate_min: String(s.estimate.totalMin),
-            estimate_max: s.estimate.totalMax === null ? "" : String(s.estimate.totalMax),
-          } : {},
+            estimate_max: String(s.estimate.totalMax),
+          }) : {},
         ),
         summary: describe(s).join(". ") + ".",
       };
