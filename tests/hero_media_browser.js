@@ -122,10 +122,12 @@ const PROBE = `(() => {
   await sleep(6800);                                       // петля 6,2 с: от 0,1 с — до круга и дальше
   out.loop_later = await state();
 
-  // Первый экран ушёл из вида — петля на паузе; вернулся — играет; сборка не повторяется
+  // Прокрутка вниз — петля остаётся фоном (слой неподвижен, на экране) и играет; сборка не повторяется
   await js("scrollTo(0, innerHeight * 2); true");
   await sleep(700);
   out.away_paused = await js(`${L}.paused`);
+  out.away_fixed = await js(`(() => { const r = ${M}.getBoundingClientRect(); return r.top === 0 && r.height === innerHeight; })()`);
+  await shot("desktop-scrolled");
   await js("scrollTo(0, 0); true");
   await sleep(700);
   out.back = await state();

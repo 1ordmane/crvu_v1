@@ -416,24 +416,28 @@ def css_rule(css, selector):
     return match.group(1) if match else ""
 
 
-def test_hero_media_lives_inside_the_hero_without_a_page_background_scene(client):
+def test_video_is_the_page_background_outside_the_hero(client):
     html = client.get("/").get_data(as_text=True)
 
-    # Видео — слой первого экрана, а не фон всей страницы: ни сцены, ни холста кадров, ни второй копии
+    # Видео — фон всей главной (как прежняя сцена): слой до <main>, не внутри первого экрана;
+    # ни холста кадров, ни второй копии
+    assert html.index("data-hero-media") < html.index("data-gauge") < html.index('<main id="main"')
     hero = re.search(r'<section class="hero".*?</section>', html, re.S).group(0)
-    assert "data-hero-media" in hero and hero.count("<video") == 2
+    assert "<video" not in hero and "data-hero-media" not in hero
     assert html.count("<video") == 2 and "<canvas" not in html
     assert "data-scene" not in html and 'class="scene' not in html and "data-frames-base" not in html
 
 
-def test_hero_media_is_a_layer_of_the_hero_and_hero_is_not_a_scroll_spacer(client):
+def test_video_background_is_fixed_and_hero_is_not_a_scroll_spacer(client):
     css = STYLE.read_text(encoding="utf-8")
     html = client.get("/").get_data(as_text=True)
 
+    # Неподвижный слой во весь экран под контентом: страница прокручивается поверх видео
     media = css_rule(css, ".hero-media")
-    assert "position: absolute;" in media and "z-index: -1;" in media and "position: fixed" not in media
-    assert "isolation: isolate;" in css_rule(css, ".hero")
-    # Прежней сцены во весь экран и её слоёв нет
+    assert "position: fixed;" in media and "inset: 0;" in media and "z-index: 0;" in media
+    assert "height: 100dvh;" in media
+    assert re.search(r"^main,\n\.site-footer \{\n  position: relative;\n  z-index: 1;", css, re.M)
+    # Прежней сцены кадров и её слоёв нет
     for selector in (".scene", ".scene-canvas", ".scene-video", ".scene-loop"):
         assert not re.search(rf"^{re.escape(selector)}\b", css, re.M), selector
     assert "data-scene-light" not in css and "stand-video/" not in css
@@ -461,9 +465,11 @@ def test_home_page_loads_no_frame_sequences_and_no_unused_videos(client):
 def test_assembly_gauge_is_thin_line_above_content_not_inside_scene(client):
     html = client.get("/").get_data(as_text=True)
 
-    # Шкала — отдельный слой над контентом, не внутри первого экрана
+    # Шкала — отдельный слой над контентом: не внутри первого экрана и не в фоновом слое видео
+    # (там, под контентом, текст проезжал бы сквозь неё)
     hero = re.search(r'<section class="hero".*?</section>', html, re.S).group(0)
-    assert "data-gauge" not in hero
+    media = re.search(r'<div class="hero-media".*?</div>', html, re.S).group(0)
+    assert "data-gauge" not in hero and "data-gauge" not in media
     assert html.index("data-gauge") < html.index('<main id="main"')
     # Без подписи и подсказки: только линия прогресса
     assert "data-gauge-label" not in html and "data-gauge-hint" not in html
@@ -498,19 +504,19 @@ def media_block(css, query):
     return ""
 
 
-def test_sections_and_footer_have_solid_backgrounds_without_veils(client):
+def test_video_keeps_natural_frames_and_sections_are_veiled_locally(client):
     css = STYLE.read_text(encoding="utf-8")
 
-    # Видео показывается как есть: без фильтров и вуалей поверх
+    # Видео показывается как есть: без фильтров и вуали на весь экран
     assert "filter" not in css_rule(css, ".hero-video") and "filter" not in css_rule(css, ".hero-media")
-    assert "scene-shade" not in css and "--scene-veil" not in css
-    # Секции без «бумаги» и подвал — на сплошном тёмном фоне зала, светлый текст; без градиентов
+    assert "scene-shade" not in css and "var(--paper)" not in css_rule(css, ".hero-media")
+    # Читаемость — локально: секции без «бумаги» и подвал прозрачные, под текстом — затемнение,
+    # сквозь них видна петля
     section = css_rule(css, ".section")
-    assert "background: var(--hall);" in section and "color: var(--on-scene)" in section
-    assert ".section::before" not in css
+    assert "background" not in section and "color: var(--on-scene)" in section
+    assert "var(--scene-veil-narrow)" in css_rule(css, ".section::before")
     footer = re.search(r"\n\.site-footer \{\n  padding.*?\n\}", css, re.S).group(0)
-    assert "background: var(--hall);" in footer and "gradient" not in footer and "text-shadow" not in footer
-    # Читаемость первого экрана — тёмный текст на светлом зале
+    assert "background: var(--scene-veil-narrow);" in footer
     assert "color: var(--on-scene)" in css_rule(css, ".hero")
     assert "color: var(--on-scene)" in css_rule(css, ".cfg-form")
 
@@ -806,44 +812,57 @@ def test_liquid_glass_only_on_header_and_menu_sheets_and_windows_are_solid():
     # Без backdrop-filter заливка шапки уплотняется
     fallback = re.search(r"@supports not \(\(backdrop-filter: blur\(1px\)\).*?\{(.*?)\n\}", css, re.S).group(1)
     assert "--lg-boost: 0.5" in fallback
-    # Первый экран и его видео без стекла: кадры видны как есть
+    # Первый экран и фоновое видео без стекла: кадры видны как есть
     for selector in (".hero-media", ".hero-video", ".hero"):
         assert "backdrop-filter" not in css_rule(css, selector)
     assert "@keyframes sheen" not in css and "lg-sheen" not in media_block(css, "(prefers-reduced-motion: no-preference)")
 
 
-def test_paper_sections_and_form_are_solid_without_sheer_overlays():
+def test_paper_is_sheer_so_the_video_shows_through_but_content_stays_opaque():
     css = STYLE.read_text(encoding="utf-8")
 
-    # Под секциями больше нет сцены: бумага сплошная, без полупрозрачности и размытия
-    assert "background: var(--paper)" in css_rule(css, ".section.is-paper")
-    for token in ("--paper-sheer-alpha", "--paper-sheer-blur", "--paper-config-alpha", "--text-on-sheer"):
-        assert token not in css, token
-    assert "prefers-reduced-transparency" not in css
+    # «Реализовано», отзывы и конфигуратор — полупрозрачная бумага с лёгким размытием: петля видна сквозь них
+    sheer = css_rule(css, ".section.projects.is-paper,\n.section.reviews.is-paper,\n.section.configurator.is-paper")
+    assert "background: rgb(var(--paper-rgb) / var(--paper-sheer-alpha));" in sheer
+    assert "backdrop-filter: blur(var(--paper-sheer-blur));" in sheer and "opacity" not in sheer
     assert "--paper-rgb: 246 244 241;" in css and "--paper: #F6F4F1;" in css
-    # Лист формы конфигуратора — белый, схема сплошная; граница с «Реализовано» — тонкая линия
-    assert "background: var(--surface);" in css_rule(css, ".is-paper .cfg-form")
+    alpha = float(re.search(r"--paper-sheer-alpha: ([0-9.]+);", css).group(1))
+    blur = int(re.search(r"--paper-sheer-blur: (\d+)px;", css).group(1))
+    config = float(re.search(r"--paper-config-alpha: ([0-9.]+);", css).group(1))
+    assert 0.15 <= alpha <= 0.3 and blur <= 4 and alpha < config <= 0.6
+    assert "--text-on-scene: var(--text-on-sheer);" in sheer and "--text-on-sheer:" in css
+    assert "background: rgb(var(--paper-rgb) / 0.88);" in css_rule(css, ".is-paper .btn-quiet")
+    # Без размытия — плотнее, при «уменьшить прозрачность» — сплошная
+    fallback = re.search(r"@supports not \(\(backdrop-filter: blur\(1px\)\).*?\{(.*?)\n\}", css, re.S).group(1)
+    assert "--paper-sheer-alpha: 0.45" in fallback
+    assert "--paper-sheer-alpha: 1;" in media_block(css, "(prefers-reduced-transparency: reduce)")
+    assert "background: rgb(255 255 255 / var(--paper-sheer-alpha));" in css_rule(css, ".is-paper .cfg-form")
     assert "background: var(--smoke);" in css_rule(css, ".cfg-plan svg") and "--smoke: var(--surface);" in css
-    assert "border-top: 1px solid var(--line-strong);" in css_rule(css, ".section.configurator.is-paper")
-    for selector in (".project-media", ".project-media img", ".section.is-paper"):
+    assert "background: var(--paper)" in css_rule(css, ".section.is-paper")
+    for selector in (".project-media", ".project-media img", ".hero-media", ".hero-video"):
         assert "opacity" not in css_rule(css, selector) and "backdrop-filter" not in css_rule(css, selector)
 
 
-def test_home_sections_are_paper():
+def test_home_sections_are_paper_over_the_video():
     css = STYLE.read_text(encoding="utf-8")
     projects = (STYLE.parents[2] / "templates" / "sections" / "projects.html").read_text(encoding="utf-8")
     configurator = (STYLE.parents[2] / "templates" / "sections" / "configurator.html").read_text(encoding="utf-8")
 
-    # Проекты и конфигуратор — на «бумаге»: сплошной светлый фон, токены тёмного фона переопределены
     assert 'class="section projects is-paper"' in projects
     assert 'class="section configurator is-paper"' in configurator
     paper = css_rule(css, ".section.is-paper")
     assert "background: var(--paper)" in paper
     for token in ("--on-scene: var(--ink)", "--text-on-scene: none", "--smoke: var(--surface)", "--smoke-blur: none"):
         assert token in paper, token
-    # Блок «Полный цикл застройки» удалён вместе со стилями
+    assert "content: none" in css_rule(css, ".section.is-paper::before")
     assert not (STYLE.parents[2] / "templates" / "sections" / "services.html").exists()
     assert ".cycle-step" not in css and ".section.services" not in css and ".steps-board" not in css
+    # Остальные секции и подвал затемняются над видео без растушёвки краёв
+    veil = css_rule(css, ".section::before")
+    assert "var(--scene-veil-narrow)" in veil and "mask-image" not in veil
+    footer = re.search(r"\n\.site-footer \{\n  padding.*?\n\}", css, re.S).group(0)
+    assert "background: var(--scene-veil-narrow);" in footer and "linear-gradient" not in footer
+    assert "@media (min-width: 860px) {\n  .site-footer {\n    background: var(--scene-veil);" in css
 
 
 def test_font_weights_are_tokens():

@@ -1,6 +1,27 @@
 {% extends "base.html" %}
 
 {% block content %}
+{#- Видео — неподвижный фон всей главной (оформление, без звука), контент прокручивается поверх.
+    Два ролика одного ракурса:
+    1) assembly.mp4 — сборка стенда, ≈3 с: пустой зал → пол → конструкция → экраны → свет. Сделан из
+       исходника video.mp4 (кадры 0,17–7,08 с; исходник не изменён): медленные места — опускание пола
+       и пауза перед светом — ускорены сильнее, полёт конструкции — слабее (×1,5), чтобы темп был
+       ровным; кадры исходника не перерисованы, только часть пропущена. Кадры после 7,08 с
+       в исходнике — та же петля, что pre-video.mp4, поэтому они не нужны;
+    2) pre-video.mp4 — готовый стенд по кругу: двигаются только экраны (их свет — на соседних гранях),
+       стенд и зал неподвижны; идёт всё время, пока открыта страница. Последний кадр сборки совпадает с кадром петли 0,07 с — со следующего
+       (0,1 с) петля и продолжает (main.js), склейки не видно.
+    Файлы подставляет main.js (data-src) один раз за загрузку страницы. Без JavaScript, при уменьшении
+    движения, «экономии трафика» или запрете автозапуска видео не играет — виден постер петли:
+    готовый стенд. Постер сборки — её первый кадр (пустой зал) #}
+<div class="hero-media" aria-hidden="true" data-hero-media>
+  <video class="hero-video hero-video-loop" loop muted playsinline disablepictureinpicture disableremoteplayback
+         preload="none" tabindex="-1" poster="{{ url_for('static', filename='video/pre-video-poster.webp') }}"
+         data-src="{{ url_for('static', filename='video/pre-video.mp4') }}" data-start="0.1" data-hero-loop></video>
+  <video class="hero-video hero-video-assembly" muted playsinline disablepictureinpicture disableremoteplayback
+         preload="none" tabindex="-1" poster="{{ url_for('static', filename='video/assembly-poster.webp') }}"
+         data-src="{{ url_for('static', filename='video/assembly.mp4') }}" data-hero-assembly></video>
+</div>
 {#- Линия монтажа — тонкая полоса под шапкой, над контентом #}
 <div class="gauge" aria-hidden="true" data-gauge>
   <div class="gauge-track" data-gauge-track><span class="gauge-fill"></span></div>
@@ -8,26 +29,6 @@
 
 <main id="main">
   <section class="hero" aria-labelledby="hero-title" data-hero>
-    {#- Видео первого экрана (оформление, без звука) — два ролика одного ракурса:
-        1) assembly.mp4 — сборка стенда, ≈3 с: пустой зал → пол → конструкция → экраны → свет. Сделан из
-           исходника video.mp4 (кадры 0,17–7,08 с; исходник не изменён): медленные места — опускание пола
-           и пауза перед светом — ускорены сильнее, полёт конструкции — слабее (×1,5), чтобы темп был
-           ровным; кадры исходника не перерисованы, только часть пропущена. Кадры после 7,08 с
-           в исходнике — та же петля, что pre-video.mp4, поэтому они не нужны;
-        2) pre-video.mp4 — готовый стенд по кругу: двигаются только экраны (их свет — на соседних гранях),
-           стенд и зал неподвижны. Последний кадр сборки совпадает с кадром петли 0,07 с — со следующего
-           (0,1 с) петля и продолжает (main.js), склейки не видно.
-        Файлы подставляет main.js (data-src) один раз за загрузку страницы. Без JavaScript, при уменьшении
-        движения, «экономии трафика» или запрете автозапуска видео не играет — виден постер петли:
-        готовый стенд. Постер сборки — её первый кадр (пустой зал) #}
-    <div class="hero-media" aria-hidden="true" data-hero-media>
-      <video class="hero-video hero-video-loop" loop muted playsinline disablepictureinpicture disableremoteplayback
-             preload="none" tabindex="-1" poster="{{ url_for('static', filename='video/pre-video-poster.webp') }}"
-             data-src="{{ url_for('static', filename='video/pre-video.mp4') }}" data-start="0.1" data-hero-loop></video>
-      <video class="hero-video hero-video-assembly" muted playsinline disablepictureinpicture disableremoteplayback
-             preload="none" tabindex="-1" poster="{{ url_for('static', filename='video/assembly-poster.webp') }}"
-             data-src="{{ url_for('static', filename='video/assembly.mp4') }}" data-hero-assembly></video>
-    </div>
     <div class="hero-copy">
       {#- Тире склеено с предыдущим словом неразрывным пробелом: строка заголовка и подзаголовка не начинается с «—» #}
       <h1 class="hero-title" id="hero-title"{{ edit("hero.title") }}>{{ hero.title|replace(" — ", "\u00a0— ") }}</h1>

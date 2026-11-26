@@ -49,13 +49,14 @@
     update();
   }
 
-  /* Видео первого экрана: сначала сборка стенда (assembly.mp4, ≈3 с) — один раз за загрузку страницы, затем
-     готовый стенд по кругу (pre-video.mp4, двигаются только экраны). Этапы идут только вперёд:
+  /* Видео — неподвижный фон всей главной: сначала сборка стенда (assembly.mp4, ≈3 с) — один раз за загрузку
+     страницы, затем готовый стенд по кругу (pre-video.mp4, двигаются только экраны) — всё время, пока
+     открыта страница, при любой прокрутке. Этапы идут только вперёд:
      прокрутка, шторки разделов и повторный вызов сборку не перезапускают.
      Склейка: последний кадр сборки остаётся на экране, пока петля не начала играть с совпадающего
      кадра (data-start), — только тогда сборка скрывается. Петля грузится, когда сборка уже играет.
      Без видео (уменьшение движения, «экономия трафика», запрет автозапуска, ошибка файла) — постер
-     петли: готовый стенд. Петля вне экрана — на паузе. */
+     петли: готовый стенд. */
   function initHeroMedia() {
     const media = document.querySelector("[data-hero-media]");
     if (!media || media.dataset.stage) return;
@@ -63,8 +64,6 @@
     const loop = media.querySelector("[data-hero-loop]");
     const saveData = !!(navigator.connection && navigator.connection.saveData);
     if (!assembly || !loop || !assembly.dataset.src || !loop.dataset.src || reduceMotion || saveData) return;
-
-    let visible = true;
 
     function setStage(stage) {
       media.dataset.stage = stage;
@@ -101,7 +100,6 @@
       source(loop);
       // Ошибка петли — остаётся её постер (готовый стенд), сборку больше не держим
       loop.addEventListener("error", showLoop, { once: true });
-      if (!visible) return showLoop();
       loop.addEventListener("playing", showLoop, { once: true });
       play(loop, showLoop);
     }
@@ -114,18 +112,9 @@
     source(assembly);
     play(assembly, toLoop);
 
-    // Петля играет, только пока первый экран виден; сборка доигрывает при любой прокрутке
-    if ("IntersectionObserver" in window) {
-      new IntersectionObserver((entries) => {
-        visible = entries[entries.length - 1].isIntersecting;
-        if (media.dataset.stage !== "loop" || !loop.hasAttribute("src")) return;
-        if (visible) play(loop);
-        else loop.pause();
-      }).observe(media);
-    }
     // Возврат на страницу из истории (bfcache) — петля продолжает с того же места
     window.addEventListener("pageshow", (event) => {
-      if (event.persisted && visible && media.dataset.stage === "loop" && loop.hasAttribute("src")) play(loop);
+      if (event.persisted && media.dataset.stage === "loop" && loop.hasAttribute("src")) play(loop);
     });
   }
 

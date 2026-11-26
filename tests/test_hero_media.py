@@ -40,12 +40,11 @@ def tag(html, attr):
     return re.search(rf"<video [^>]*{attr}[^>]*>", html).group(0)
 
 
-def test_both_clips_sit_in_the_hero_and_are_decorative(home):
-    hero = re.search(r'<section class="hero".*?</section>', home, re.S).group(0)
-    media = re.search(r'<div class="hero-media" aria-hidden="true" data-hero-media>.*?</div>', hero, re.S).group(0)
-    # Петля под сборкой (сборка — последней, сверху), текст первого экрана — после видео
+def test_both_clips_are_a_decorative_page_background(home):
+    media = re.search(r'<div class="hero-media" aria-hidden="true" data-hero-media>.*?</div>', home, re.S).group(0)
+    # Петля под сборкой (сборка — последней, сверху); слой — до контента страницы
     assert media.index("data-hero-loop") < media.index("data-hero-assembly")
-    assert hero.index("data-hero-media") < hero.index('class="hero-copy"')
+    assert home.index("data-hero-media") < home.index('<main id="main"')
     for attr, extra in (("data-hero-assembly", ()), ("data-hero-loop", ("loop",))):
         video = tag(home, attr)
         for flag in ("muted", "playsinline", 'preload="none"', 'tabindex="-1"', "disablepictureinpicture",
@@ -112,9 +111,9 @@ def test_script_plays_assembly_once_then_continues_into_the_loop():
     assert 'assembly.addEventListener("ended", toLoop, { once: true });' in block
     assert 'loop.addEventListener("playing", showLoop, { once: true });' in block
     assert "play(assembly, toLoop);" in block and "play(loop, showLoop);" in block
-    # Петля грузится, пока играет сборка; на паузе вне экрана
+    # Петля грузится, пока играет сборка; это фон всей страницы — при прокрутке не останавливается
     assert 'assembly.addEventListener("playing", () => source(loop), { once: true });' in block
-    assert "IntersectionObserver" in block and "loop.pause()" in block
+    assert "IntersectionObserver" not in block and "loop.pause()" not in block
     # Сборка назад не возвращается: в коде нет перемотки сборки к началу и повторного запуска
     assert "assembly.currentTime = 0" not in block and "assembly.load()" not in block
     assert "initHeroMedia();" in JS
@@ -174,9 +173,9 @@ def test_sequence_in_a_real_browser(site_and_chrome):
     later = out["loop_later"]
     assert later["log"]["loopWraps"] >= 1 and not later["loopPaused"] and later["stage"] == "loop"
     assert later["log"]["assemblyPlays"] == 1 and later["assemblyPaused"]
-    # Первый экран ушёл — петля на паузе; вернулся — играет дальше, сборка по-прежнему скрыта
+    # Прокрутка вниз — петля остаётся фоном и играет; наверху — тоже, сборка по-прежнему скрыта
     back = out["back"]
-    assert out["away_paused"] and not back["loopPaused"] and back["assemblyVisible"] == "hidden"
+    assert not out["away_paused"] and out["away_fixed"] and not back["loopPaused"] and back["assemblyVisible"] == "hidden"
     assert back["log"]["assemblyPlays"] == 1 and out["page_fits"]
     # Каждый файл — один ролик, других видео страница не грузит
     assert set(out["desktop_requests"]) == {"assembly.mp4", "pre-video.mp4"}

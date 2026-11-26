@@ -132,12 +132,15 @@ def test_reviews_validation(make_content, change, message):
     assert any(message in e for e in errors), errors
 
 
-def test_reviews_paper_is_the_shared_solid_paper_without_gradients():
+def test_reviews_paper_reuses_sheer_rules_without_gradients():
     css = STYLE.read_text(encoding="utf-8")
 
-    # Та же сплошная бумага, что у остальных секций главной — общим правилом .section.is-paper, а не копией
-    assert "background: var(--paper);" in re.search(r"^\.section\.is-paper \{(.*?)^\}", css, re.S | re.M).group(1)
-    assert ".section.reviews.is-paper {" not in css and "--paper-sheer-alpha" not in css
+    # Та же полупрозрачная бумага, что у «Реализовано» и конфигуратора — общим правилом, а не копией
+    assert ".section.projects.is-paper,\n.section.reviews.is-paper,\n.section.configurator.is-paper {\n" \
+           "  background: rgb(var(--paper-rgb) / var(--paper-sheer-alpha));" in css
+    assert "  .section.projects.is-paper,\n  .section.reviews.is-paper,\n  .section.configurator.is-paper {\n" \
+           "    --paper-sheer-alpha: 1;" in css
+    assert css.count("rgb(var(--paper-rgb) / var(--paper-sheer-alpha))") == 1
     # Карточки — сплошные, без градиентов и теней
     rules = re.findall(r"^\.review[\w-]*[^{]*\{(.*?)^\}", css, re.S | re.M)
     assert rules
