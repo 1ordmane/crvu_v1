@@ -14,8 +14,6 @@ from .portfolio import AREA_RANGES, FIRST_YEAR, LAYOUT_FILTER, build_years, feat
 
 bp = Blueprint("main", __name__)
 
-FRAME_COUNT = 160
-
 
 def no_edit(*parts):
     """На публичном сайте меток редактора нет."""
@@ -108,7 +106,6 @@ def render_page(slug=None, content=None, editing=False):
         contacts=published_contacts(content["contacts"].get("contacts", [])),
         socials=published_socials(content["contacts"].get("socials", [])),
         quick_contacts=published_quick_contacts(content["contacts"].get("quick", [])),
-        frame_count=FRAME_COUNT,
         video_cards=video_cards,
         video_sheet=video_sheet,
         video_slug=videos.SHEET_SLUG,

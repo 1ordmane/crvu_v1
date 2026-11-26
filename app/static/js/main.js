@@ -22,17 +22,10 @@
     });
   }
 
-  /* Сцена: фон всей главной. Вверху страницы — собранный стенд (последний кадр).
-     Первые полторы высоты экрана прокрутки кадры идут к пустой площадке, дальше до
-     низа страницы — сборка; вверх — всё в обратном порядке. Только соседние кадры:
-     ракурс камеры меняется вместе с ними, поэтому смешивать кадры нельзя. */
-
-  /* Видео вместо кадров: прокрутка видео не управляет, кадры не грузятся. Остаётся только
-     линия монтажа под шапкой — доля прокрутки страницы. Видео без звука, зациклено; скачивается
-     и запускается здесь (preload="none" в разметке), поэтому при уменьшении движения
-     остаётся poster и 40 МБ не грузятся. Не дал браузер автозапуск — тоже остаётся poster. */
-  function initSceneVideo(video) {
+  /* Линия монтажа — тонкая полоса под шапкой: доля прокрутки всей страницы (0 — верх, 1 — низ) */
+  function initGauge() {
     const track = document.querySelector("[data-gauge-track]");
+    if (!track) return;
     const root = document.documentElement;
     let queued = false;
 
@@ -40,7 +33,7 @@
       queued = false;
       const range = root.scrollHeight - window.innerHeight;
       const p = range <= 0 ? 1 : Math.min(1, Math.max(0, window.scrollY / range));
-      if (track) track.style.setProperty("--progress", p.toFixed(4));
+      track.style.setProperty("--progress", p.toFixed(4));
     }
 
     function request() {
@@ -51,194 +44,89 @@
 
     window.addEventListener("scroll", request, { passive: true });
     window.addEventListener("resize", request);
+    // Высота страницы меняется (шрифты, фото) — пересчитать долю
     if ("ResizeObserver" in window) new ResizeObserver(request).observe(document.body);
     update();
-
-    if (reduceMotion) return;
-    video.muted = true;
-    video.preload = "auto";
-    const started = video.play();
-    if (started && typeof started.catch === "function") started.catch(() => {});
   }
 
-  function initScene() {
-    const scene = document.querySelector("[data-scene]");
-    const video = scene && scene.querySelector("[data-scene-video]");
-    if (video) return initSceneVideo(video);
-    const canvas = document.querySelector("[data-scene-canvas]");
-    if (!scene || !canvas) return;
-
-    const ctx = canvas.getContext("2d");
-    // Узкий экран — облегчённые кадры, если они есть (выбор один раз, при загрузке)
-    const narrow = window.matchMedia("(max-width: 859px)").matches;
-    const base = (narrow && scene.dataset.framesBaseMobile) || scene.dataset.framesBase;
-    const count = Number(scene.dataset.frameCount) || 0;
-    const track = document.querySelector("[data-gauge-track]");
-    const root = document.documentElement;
-    const frames = new Array(count);
-    // Плавность — по положению прокрутки (px), а кадр считается из него: так при
-    // быстрой прокрутке путь по кадрам не срезает излом «последний → 0 → последний».
-    // Разборка (сборка назад) — за первые 0,75 экрана; сразу за ней — сборка вперёд до низа страницы.
-    const REWIND_SCREENS = 0.75;
-    let current = 0;
-    let target = 0;
-    let drawn = -1;
-    let running = false;
-    if (!count) return;
-
-    // Петля pre-video.mp4 над холстом: в самом верху видна целиком, за первую четверть экрана
-    // прокрутки растворяется — под ней кадры идут как прежде; вернулись наверх — видна и снова играет.
-    // То же у низа страницы: за последнюю четверть экрана кадры (там уже готовый стенд в ракурсе петли)
-    // растворяются в ту же петлю, внизу она играет, выше — снова кадры. Один и тот же <video>.
-    // Файл грузится, только когда петля впервые нужна; при «экономии трафика» её нет — прежняя сцена.
-    // Не дал браузер автозапуск — остаётся poster, кадры под ним те же
-    const LOOP_SCREENS = 0.25;
-    const loop = scene.querySelector("[data-scene-loop]");
+  /* Видео первого экрана: сначала сборка стенда (assembly.mp4, ≈3 с) — один раз за загрузку страницы, затем
+     готовый стенд по кругу (pre-video.mp4, двигаются только экраны). Этапы идут только вперёд:
+     прокрутка, шторки разделов и повторный вызов сборку не перезапускают.
+     Склейка: последний кадр сборки остаётся на экране, пока петля не начала играть с совпадающего
+     кадра (data-start), — только тогда сборка скрывается. Петля грузится, когда сборка уже играет.
+     Без видео (уменьшение движения, «экономия трафика», запрет автозапуска, ошибка файла) — постер
+     петли: готовый стенд. Петля вне экрана — на паузе. */
+  function initHeroMedia() {
+    const media = document.querySelector("[data-hero-media]");
+    if (!media || media.dataset.stage) return;
+    const assembly = media.querySelector("[data-hero-assembly]");
+    const loop = media.querySelector("[data-hero-loop]");
     const saveData = !!(navigator.connection && navigator.connection.saveData);
-    const hasLoop = !!(loop && loop.dataset.src) && !saveData;
-    let loopShown = -1;
-    let loopVisible = false;
+    if (!assembly || !loop || !assembly.dataset.src || !loop.dataset.src || reduceMotion || saveData) return;
 
-    function updateLoop(y) {
-      if (!hasLoop) return;
-      const fade = window.innerHeight * LOOP_SCREENS;
-      const range = root.scrollHeight - window.innerHeight;
-      // До ближайшего края страницы, верха или низа; допуск 1 px — прокрутка у края бывает дробной
-      const near = Math.max(0, Math.min(y, range - y) - 1);
-      const shown = Math.round(Math.min(1, Math.max(0, 1 - near / fade)) * 1000) / 1000;
-      if (shown === loopShown) return;
-      loopShown = shown;
-      loop.style.opacity = String(shown);
-      if (shown > 0 === loopVisible) return;
-      loopVisible = shown > 0;
-      if (!loopVisible) return loop.pause();
-      if (!loop.hasAttribute("src")) loop.src = loop.dataset.src;
-      const started = loop.play();
-      if (started && typeof started.catch === "function") started.catch(() => {});
+    let visible = true;
+
+    function setStage(stage) {
+      media.dataset.stage = stage;
+      media.classList.toggle("is-assembling", stage === "assembly");
     }
 
-    function src(i) {
-      return base + "frame-" + String(i).padStart(3, "0") + ".webp";
+    // Начальная позиция: #t= в адресе файла, а где браузер его не учёл — вручную, до первого показа
+    function source(video) {
+      if (video.hasAttribute("src")) return;
+      const start = Number(video.dataset.start) || 0;
+      video.addEventListener("loadedmetadata", () => {
+        if (start && video.currentTime < start - 0.05 && video.played.length === 0) video.currentTime = start;
+      }, { once: true });
+      video.muted = true;
+      video.preload = "auto";
+      video.src = video.dataset.src;
     }
 
-    // Кадр ещё не загружен — показываем ближайший загруженный.
-    function nearestLoaded(i) {
-      for (let d = 0; d < count; d++) {
-        if (frames[i - d] && frames[i - d].ready) return i - d;
-        if (frames[i + d] && frames[i + d].ready) return i + d;
-      }
-      return -1;
+    function play(video, onFail) {
+      video.muted = true;
+      const started = video.play();
+      if (started && typeof started.catch === "function") started.catch(() => onFail && onFail());
     }
 
-    function draw(i) {
-      const index = nearestLoaded(i);
-      if (index < 0 || index === drawn) return;
-      ctx.drawImage(frames[index].img, 0, 0, canvas.width, canvas.height);
-      drawn = index;
+    function showLoop() {
+      if (media.dataset.stage === "loop") return;
+      setStage("loop");
+      assembly.pause();
     }
 
-    function load(i) {
-      return new Promise((resolve) => {
-        if (frames[i]) return resolve();
-        const img = new Image();
-        frames[i] = { img, ready: false };
-        img.decoding = "async";
-        img.onload = () => {
-          frames[i].ready = true;
-          // Холст — размера кадра (у кадров для компьютера и телефона он разный)
-          if (img.naturalWidth && canvas.width !== img.naturalWidth) {
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            drawn = -1;
-          }
-          // Кадр ближе к нужному, чем уже нарисованный, — перерисовать.
-          const want = frameAt(current);
-          if (drawn < 0 || Math.abs(i - want) < Math.abs(drawn - want)) {
-            drawn = -1;
-            draw(want);
-          }
-          resolve();
-        };
-        img.onerror = resolve;
-        img.src = src(i);
-      });
+    // Сборка закончилась (или не смогла начаться) — петля продолжает с того же кадра
+    function toLoop() {
+      if (media.dataset.stage !== "assembly") return;
+      source(loop);
+      // Ошибка петли — остаётся её постер (готовый стенд), сборку больше не держим
+      loop.addEventListener("error", showLoop, { once: true });
+      if (!visible) return showLoop();
+      loop.addEventListener("playing", showLoop, { once: true });
+      play(loop, showLoop);
     }
 
-    // Линия — по реальной прокрутке (p): не отстаёт от страницы ни вниз, ни вверх.
-    function updateGauge(p) {
-      if (track) track.style.setProperty("--progress", p.toFixed(4));
-    }
+    setStage("assembly");
+    assembly.addEventListener("ended", toLoop, { once: true });
+    assembly.addEventListener("error", toLoop, { once: true });
+    // Петля подгружается, пока идёт сборка: к концу сборки её первый кадр уже готов
+    assembly.addEventListener("playing", () => source(loop), { once: true });
+    source(assembly);
+    play(assembly, toLoop);
 
-    if (reduceMotion) {
-      load(count - 1).then(() => draw(count - 1));
-      updateGauge(1);
-      return;
+    // Петля играет, только пока первый экран виден; сборка доигрывает при любой прокрутке
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        visible = entries[entries.length - 1].isIntersecting;
+        if (media.dataset.stage !== "loop" || !loop.hasAttribute("src")) return;
+        if (visible) play(loop);
+        else loop.pause();
+      }).observe(media);
     }
-
-    async function loadAll() {
-      // Первым — кадр для текущего положения (вверху страницы — собранный стенд).
-      await load(frameAt(window.scrollY));
-      // Затем каждый 8-й кадр — грубая сборка доступна быстро, потом промежуточные.
-      const order = [];
-      for (let i = 0; i < count; i += 8) order.push(i);
-      order.push(count - 1);
-      for (let i = 1; i < count; i++) if (i % 8) order.push(i);
-      let next = 0;
-      const worker = async () => {
-        while (next < order.length) await load(order[next++]);
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-    }
-
-    // Доля прокрутки всей страницы: 0 — самый верх, 1 — самый низ.
-    function progress() {
-      const range = root.scrollHeight - window.innerHeight;
-      if (range <= 0) return 1;
-      return Math.min(1, Math.max(0, window.scrollY / range));
-    }
-
-    // Положение прокрутки → кадр. Разборка — первые 0,75 экрана (на короткой странице —
-    // не больше четверти прокрутки): кадры «последний → 0»; остальная прокрутка — сборка
-    // «0 → последний», без паузы между ними. В точке излома оба участка дают кадр 0 — переход непрерывный.
-    function frameAt(y) {
-      const last = count - 1;
-      const range = root.scrollHeight - window.innerHeight;
-      if (range <= 0) return last;
-      const rewind = Math.min(window.innerHeight * REWIND_SCREENS, range / 4);
-      const at = Math.min(range, Math.max(0, y));
-      const f = at <= rewind ? (1 - at / rewind) * last : ((at - rewind) / (range - rewind)) * last;
-      return Math.round(f);
-    }
-
-    // Кадр догоняет прокрутку плавно; цикл останавливается, когда догнал.
-    function tick() {
-      const p = progress();
-      target = window.scrollY;
-      current += (target - current) * 0.18;
-      if (Math.abs(target - current) < 0.5) current = target;
-      draw(frameAt(current));
-      updateLoop(current);
-      updateGauge(p);
-      if (current !== target) {
-        requestAnimationFrame(tick);
-      } else {
-        running = false;
-      }
-    }
-
-    function schedule() {
-      if (running) return;
-      running = true;
-      requestAnimationFrame(tick);
-    }
-
-    loadAll();
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    // Высота страницы меняется (шрифты, фото) — пересчитать прогресс.
-    if ("ResizeObserver" in window) new ResizeObserver(schedule).observe(document.body);
-    current = window.scrollY;
-    schedule();
+    // Возврат на страницу из истории (bfcache) — петля продолжает с того же места
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && visible && media.dataset.stage === "loop" && loop.hasAttribute("src")) play(loop);
+    });
   }
 
   /* Шапка: прозрачная над первым экраном, светлая после него */
@@ -1640,7 +1528,8 @@
     });
   }
 
-  initScene();
+  initGauge();
+  initHeroMedia();
   initHeader();
   initFabMenu();
   initMenu();

@@ -57,7 +57,6 @@ PROTECTED = ("app", "content", "dist", "backup", "requests", "tests", "scripts",
 MAX_FILE_BYTES = 95 * 1024 * 1024       # GitHub не принимает файлы больше 100 МБ
 MAX_SITE_BYTES = 1024 * 1024 * 1024     # предел опубликованного сайта GitHub Pages — 1 ГБ
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
-FRAMES_BASE = re.compile(r'data-frames-base(?:-mobile)?="([^"]+)"')
 CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)")
 # В пути — признаки закрытых данных: им не место в сборке
 FORBIDDEN_PARTS = (".env", "originals", ".history", ".drafts", ".cache", "requests", ".lock", "admin", "backup")
@@ -207,7 +206,6 @@ def render_site(out, base_path, form_endpoint, content_dir):
             os.environ["CRVU_ENV_FILE"] = saved
 
     content_root = Path(app.config["CONTENT_DIR"])
-    static_root = Path(app.static_folder)
     out = prepare_out(out)
     client = app.test_client()
     base_url = "http://localhost" + base
@@ -225,10 +223,6 @@ def render_site(out, base_path, form_endpoint, content_dir):
             html = add_csp(response.get_data(as_text=True), meta)
             (out / name).write_text(html, encoding="utf-8")
             wanted |= refs_in(html, base)
-            for frames in FRAMES_BASE.findall(html):          # имена кадров собирает main.js
-                rel = frames.removeprefix(base + "/static/")
-                for frame in sorted((static_root / rel).glob("frame-*.webp")):
-                    wanted.add(frames + frame.name)
             pages.append(name)
         elif response.status_code in (301, 302, 303, 307, 308):
             (out / name).write_text(redirect_page(response.headers["Location"]), encoding="utf-8")
@@ -245,7 +239,7 @@ def render_site(out, base_path, form_endpoint, content_dir):
     while queue:
         url = queue.pop()
         path = urlsplit(url).path
-        if path in done or path.endswith("/"):                # папка кадров — сами кадры добавлены выше
+        if path in done or path.endswith("/"):
             continue
         done.add(path)
         response = client.get(path.removeprefix(base), base_url=base_url)

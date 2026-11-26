@@ -1,8 +1,6 @@
 import re
-import subprocess
 
 import pytest
-from PIL import Image
 
 from app import create_app
 
@@ -418,62 +416,54 @@ def css_rule(css, selector):
     return match.group(1) if match else ""
 
 
-def test_stand_scene_is_background_layer_outside_hero(client):
+def test_hero_media_lives_inside_the_hero_without_a_page_background_scene(client):
     html = client.get("/").get_data(as_text=True)
 
-    assert html.index("data-scene") < html.index("data-scene-canvas") < html.index('<main id="main"')
+    # Видео — слой первого экрана, а не фон всей страницы: ни сцены, ни холста кадров, ни второй копии
     hero = re.search(r'<section class="hero".*?</section>', html, re.S).group(0)
-    assert "<canvas" not in hero and "<video" not in hero
+    assert "data-hero-media" in hero and hero.count("<video") == 2
+    assert html.count("<video") == 2 and "<canvas" not in html
+    assert "data-scene" not in html and 'class="scene' not in html and "data-frames-base" not in html
 
 
-def test_stand_scene_is_fixed_and_hero_is_not_a_scroll_spacer(client):
+def test_hero_media_is_a_layer_of_the_hero_and_hero_is_not_a_scroll_spacer(client):
     css = STYLE.read_text(encoding="utf-8")
     html = client.get("/").get_data(as_text=True)
 
-    scene = css_rule(css, ".scene")
-    assert "position: fixed" in scene
-    assert "z-index: 0" in scene
+    media = css_rule(css, ".hero-media")
+    assert "position: absolute;" in media and "z-index: -1;" in media and "position: fixed" not in media
+    assert "isolation: isolate;" in css_rule(css, ".hero")
+    # Прежней сцены во весь экран и её слоёв нет
+    for selector in (".scene", ".scene-canvas", ".scene-video", ".scene-loop"):
+        assert not re.search(rf"^{re.escape(selector)}\b", css, re.M), selector
+    assert "data-scene-light" not in css and "stand-video/" not in css
     # Первый экран — обычный блок: страница прокручивается сразу, сцену не нужно «проходить»
     assert "--hero-pin" not in css and "--scene-runway" not in css and ".hero-stage" not in css
     hero = css_rule(css, ".hero")
     assert "position: sticky" not in hero and "min-height: 82svh;" in hero
     assert "data-scene-runway" not in html and "hero-stage" not in html
 
-def test_scene_uses_frames_cut_from_the_video_for_desktop_and_phone(client):
-    html = client.get("/").get_data(as_text=True)
-    static = STYLE.parents[1]
-    scene = re.search(r'<div class="scene"[^>]*>', html).group(0)
-    count = int(re.search(r'data-frame-count="(\d+)"', scene).group(1))
-    desktop = re.search(r'data-frames-base="/static/([^"]+)"', scene).group(1)
-    mobile = re.search(r'data-frames-base-mobile="/static/([^"]+)"', scene).group(1)
-    # Кадры из video.mp4: от пустого зала до готового стенда, у телефона — свой облегчённый набор;
-    # пропорция — как у петли pre-video.mp4 (2186 × 1080)
-    assert (desktop, mobile) == ("img/stand-video/1280/", "img/stand-video/960/")
-    for base, size in ((desktop, (1280, 632)), (mobile, (960, 474))):
-        files = sorted((static / base).glob("frame-*.webp"))
-        assert len(files) == count == 128, base
-        assert files[0].name == "frame-000.webp" and files[-1].name == "frame-127.webp"
-        with Image.open(files[0]) as first, Image.open(files[-1]) as last:
-            assert first.size == last.size == size
-    assert "data-scene-light" in scene and 'width="1280" height="632"' in html
-    # Видео video.mp4 и 1020.mp4 целиком страница не загружает, прежние кадры остаются на диске для отката;
-    # единственное видео — петля первого экрана (test_scene_loop.py)
-    assert "1020.mp4" not in html and "/video.mp4" not in html
-    assert html.count("<video") == 1 and "data-scene-loop" in html
-    assert len(list((static / "img" / "stand").glob("frame-*.webp"))) == 160
-    assert len(list((static / "img" / "stand-1020" / "1280").glob("frame-*.webp"))) == 128
 
+def test_home_page_loads_no_frame_sequences_and_no_unused_videos(client):
+    html = client.get("/").get_data(as_text=True)
     js = SCRIPT.read_text(encoding="utf-8")
-    assert 'scene.dataset.framesBaseMobile' in js and '"(max-width: 859px)"' in js
-    # Холст подстраивается под размер кадра (у наборов он разный)
-    assert "canvas.width = img.naturalWidth;" in js
+
+    # Кадры прокрутки больше не нужны: страница и скрипт их не грузят
+    # (кадры img/stand/ остаются только фото демо-проектов тестовых данных)
+    assert "stand-video/" not in html and "stand-1020/" not in html and "data-frame" not in html
+    assert "frameAt" not in js and "framesBase" not in js and "data-scene" not in js
+    # Из видео — только сборка и петля первого экрана (test_hero_media.py); 1020.mp4 не используется
+    assert "1020.mp4" not in html
+    assert 'data-src="/static/video/assembly.mp4"' in html
+    assert 'data-src="/static/video/pre-video.mp4"' in html
+
 
 def test_assembly_gauge_is_thin_line_above_content_not_inside_scene(client):
     html = client.get("/").get_data(as_text=True)
-    scene = re.search(r'<div class="scene".*?</video>\s*</div>', html, re.S)
 
-    # Шкала внутри фонового слоя (z-index 0) оказывалась под контентом и текст проезжал сквозь неё
-    assert scene and "data-gauge" not in scene.group(0)
+    # Шкала — отдельный слой над контентом, не внутри первого экрана
+    hero = re.search(r'<section class="hero".*?</section>', html, re.S).group(0)
+    assert "data-gauge" not in hero
     assert html.index("data-gauge") < html.index('<main id="main"')
     # Без подписи и подсказки: только линия прогресса
     assert "data-gauge-label" not in html and "data-gauge-hint" not in html
@@ -508,21 +498,21 @@ def media_block(css, query):
     return ""
 
 
-def test_scene_keeps_natural_frames_without_global_veil(client):
-    html = client.get("/").get_data(as_text=True)
+def test_sections_and_footer_have_solid_backgrounds_without_veils(client):
     css = STYLE.read_text(encoding="utf-8")
 
-    # Кадры показываются как есть: без осветления фильтром и без белой вуали на весь экран
-    assert "filter" not in css_rule(css, ".scene-canvas")
-    assert "scene-shade" not in html and ".scene-shade" not in css
-    assert "var(--paper)" not in css_rule(css, ".scene")
-    # Читаемость — локально: светлый текст на тёмном зале и затемнение только за первым экраном
+    # Видео показывается как есть: без фильтров и вуалей поверх
+    assert "filter" not in css_rule(css, ".hero-video") and "filter" not in css_rule(css, ".hero-media")
+    assert "scene-shade" not in css and "--scene-veil" not in css
+    # Секции без «бумаги» и подвал — на сплошном тёмном фоне зала, светлый текст; без градиентов
+    section = css_rule(css, ".section")
+    assert "background: var(--hall);" in section and "color: var(--on-scene)" in section
+    assert ".section::before" not in css
+    footer = re.search(r"\n\.site-footer \{\n  padding.*?\n\}", css, re.S).group(0)
+    assert "background: var(--hall);" in footer and "gradient" not in footer and "text-shadow" not in footer
+    # Читаемость первого экрана — тёмный текст на светлом зале
     assert "color: var(--on-scene)" in css_rule(css, ".hero")
-    assert "color: var(--on-scene)" in css_rule(css, ".section")
-    # Форма конфигуратора — на дымчатом стекле (этапы теперь на белой «бумаге», см. test_steps.py)
     assert "color: var(--on-scene)" in css_rule(css, ".cfg-form")
-    assert "var(--veil)" not in css_rule(css, ".site-footer")
-
 
 
 def test_reveal_marks_headings_text_and_cards(client):
@@ -578,14 +568,13 @@ def test_hero_is_a_clean_full_bleed_video_without_overlays(client):
     # Ни графитовой подложки, ни других слоёв поверх видео
     assert ".hero::after" not in css and "--hero-scrim" not in css and "--graphite" not in css
     assert "background" not in css_rule(css, ".hero")
-    # Видео и кадры — во весь экран, прижаты вправо (стенд справа, как в кадре), без растушёвки краёв;
+    # Видео — во весь первый экран, прижато вправо (стенд справа, как в кадре), без растушёвки краёв;
     # высота не больше 91,5vw — на узком экране стенд не обрезается
-    for rule in (css_rule(css, ".scene-loop"), css_rule(css, "body:has([data-scene-light]) .scene-canvas")):
-        assert "top: 0;" in rule and "right: 0;" in rule and "width: 100%;" in rule
-        assert "height: min(100%, 91.5vw);" in rule and "object-position: 100% 50%;" in rule
-    assert "mask-image: none;" in css_rule(css, "body:has([data-scene-light]) .scene-canvas")
-    wide = media_block(css, "(min-width: 1024px) and (min-aspect-ratio: 4/3)")
-    assert "scene-loop" not in wide and "data-scene-light" not in wide
+    rule = css_rule(css, ".hero-video")
+    assert "top: 0;" in rule and "right: 0;" in rule and "width: 100%;" in rule
+    assert "height: min(100%, 91.5vw);" in rule and "object-position: 100% 50%;" in rule
+    assert "mask-image" not in rule
+    assert "(min-width: 1024px) and (min-aspect-ratio: 4/3)" not in css
     # Портретный экран: полоса во всю ширину под шапкой, стенд целиком; текст под ней, на полу
     portrait = media_block(css, "(max-aspect-ratio: 4/5)")
     assert "padding-top: calc(var(--header-h) + 84vw);" in portrait
@@ -691,9 +680,10 @@ def test_gauge_fill_moves_by_transform_and_follows_scroll():
     assert "overflow: hidden" in css_rule(css, ".gauge-track")
     assert "--gauge-glass" not in css and ".gauge-fill::after" not in css
     js = SCRIPT.read_text(encoding="utf-8")
-    # Линия — по реальной прокрутке, без отставания за догоняющим кадром
-    assert "updateGauge(p)" in js
-    assert 'track.style.setProperty("--progress", p' in js
+    # Линия — по реальной прокрутке всей страницы, своей функцией (без сцены кадров)
+    gauge = js[js.index("function initGauge()"):js.index("function initHeroMedia()")]
+    assert "Math.min(1, Math.max(0, window.scrollY / range))" in gauge
+    assert 'track.style.setProperty("--progress", p' in gauge and "initGauge();" in js
     assert "data-gauge-label" not in js and "data-gauge-hint" not in js
 
 
@@ -816,68 +806,44 @@ def test_liquid_glass_only_on_header_and_menu_sheets_and_windows_are_solid():
     # Без backdrop-filter заливка шапки уплотняется
     fallback = re.search(r"@supports not \(\(backdrop-filter: blur\(1px\)\).*?\{(.*?)\n\}", css, re.S).group(1)
     assert "--lg-boost: 0.5" in fallback
-    # Сцена сборки и первый экран без стекла: кадры видны как есть
-    for selector in (".scene", ".scene-canvas", ".hero"):
+    # Первый экран и его видео без стекла: кадры видны как есть
+    for selector in (".hero-media", ".hero-video", ".hero"):
         assert "backdrop-filter" not in css_rule(css, selector)
     assert "@keyframes sheen" not in css and "lg-sheen" not in media_block(css, "(prefers-reduced-motion: no-preference)")
 
 
-def test_projects_paper_is_sheer_so_the_stand_shows_through_but_content_stays_opaque():
+def test_paper_sections_and_form_are_solid_without_sheer_overlays():
     css = STYLE.read_text(encoding="utf-8")
 
-    # Полупрозрачна только подложка «Реализовано»: тон бумаги с альфой и лёгкое размытие сцены
-    sheer = css_rule(css, ".section.projects.is-paper,\n.section.reviews.is-paper,\n.section.configurator.is-paper")
-    assert "background: rgb(var(--paper-rgb) / var(--paper-sheer-alpha));" in sheer
-    assert "backdrop-filter: blur(var(--paper-sheer-blur));" in sheer and "opacity" not in sheer
-    assert "--paper-rgb: 246 244 241;" in css and "--paper: #F6F4F1;" in css
-    # Сборка и разборка стенда хорошо видны: подложка на 15–30 % и размытие не больше 4 px;
-    # конфигуратор чуть плотнее соседей (граница с «Реализовано»), но тоже полупрозрачный
-    alpha = float(re.search(r"--paper-sheer-alpha: ([0-9.]+);", css).group(1))
-    blur = int(re.search(r"--paper-sheer-blur: (\d+)px;", css).group(1))
-    config = float(re.search(r"--paper-config-alpha: ([0-9.]+);", css).group(1))
-    assert 0.15 <= alpha <= 0.3 and blur <= 4 and alpha < config <= 0.6
-    # Текст прямо на подложке — со светлым ореолом (токен сцены переопределён), тихие кнопки — на своей бумаге
-    assert "--text-on-scene: var(--text-on-sheer);" in sheer and "--text-on-sheer:" in css
-    assert "background: rgb(var(--paper-rgb) / 0.88);" in css_rule(css, ".is-paper .btn-quiet")
-    # Без размытия — плотнее, при «уменьшить прозрачность» — сплошная
-    fallback = re.search(r"@supports not \(\(backdrop-filter: blur\(1px\)\).*?\{(.*?)\n\}", css, re.S).group(1)
-    assert "--paper-sheer-alpha: 0.45" in fallback
-    assert "--paper-sheer-alpha: 1;" in media_block(css, "(prefers-reduced-transparency: reduce)")
-    # Конфигуратор — по тому же принципу: лист формы полупрозрачен на той же альфе, схема сплошная
-    assert "background: rgb(255 255 255 / var(--paper-sheer-alpha));" in css_rule(css, ".is-paper .cfg-form")
-    assert "background: var(--smoke);" in css_rule(css, ".cfg-plan svg") and "--smoke: var(--surface);" in css
-    assert "--paper-sheer-alpha: 1;" in media_block(css, "(prefers-reduced-transparency: reduce)")
+    # Под секциями больше нет сцены: бумага сплошная, без полупрозрачности и размытия
     assert "background: var(--paper)" in css_rule(css, ".section.is-paper")
-    for selector in (".project-media", ".project-media img", ".scene", ".scene-canvas"):
+    for token in ("--paper-sheer-alpha", "--paper-sheer-blur", "--paper-config-alpha", "--text-on-sheer"):
+        assert token not in css, token
+    assert "prefers-reduced-transparency" not in css
+    assert "--paper-rgb: 246 244 241;" in css and "--paper: #F6F4F1;" in css
+    # Лист формы конфигуратора — белый, схема сплошная; граница с «Реализовано» — тонкая линия
+    assert "background: var(--surface);" in css_rule(css, ".is-paper .cfg-form")
+    assert "background: var(--smoke);" in css_rule(css, ".cfg-plan svg") and "--smoke: var(--surface);" in css
+    assert "border-top: 1px solid var(--line-strong);" in css_rule(css, ".section.configurator.is-paper")
+    for selector in (".project-media", ".project-media img", ".section.is-paper"):
         assert "opacity" not in css_rule(css, selector) and "backdrop-filter" not in css_rule(css, selector)
 
 
-def test_home_alternates_paper_sections_and_scene_windows():
+def test_home_sections_are_paper():
     css = STYLE.read_text(encoding="utf-8")
     projects = (STYLE.parents[2] / "templates" / "sections" / "projects.html").read_text(encoding="utf-8")
     configurator = (STYLE.parents[2] / "templates" / "sections" / "configurator.html").read_text(encoding="utf-8")
 
-    # Проекты и конфигуратор — на «бумаге»: сплошной фон закрывает сцену, токены сцены переопределены
+    # Проекты и конфигуратор — на «бумаге»: сплошной светлый фон, токены тёмного фона переопределены
     assert 'class="section projects is-paper"' in projects
     assert 'class="section configurator is-paper"' in configurator
     paper = css_rule(css, ".section.is-paper")
     assert "background: var(--paper)" in paper
     for token in ("--on-scene: var(--ink)", "--text-on-scene: none", "--smoke: var(--surface)", "--smoke-blur: none"):
         assert token in paper, token
-    assert "content: none" in css_rule(css, ".section.is-paper::before")
     # Блок «Полный цикл застройки» удалён вместе со стилями
     assert not (STYLE.parents[2] / "templates" / "sections" / "services.html").exists()
     assert ".cycle-step" not in css and ".section.services" not in css and ".steps-board" not in css
-    # Остальные секции затемняются над сценой без растушёвки краёв: рядом «бумажные» секции,
-    # и растворение давало на их границе грязную полосу; подвал — тем же затемнением
-    veil = css_rule(css, ".section::before")
-    assert "var(--scene-veil-narrow)" in veil and "mask-image" not in veil
-    assert "--scene-veil-fade" not in css
-    footer = re.search(r"\n\.site-footer \{\n  padding.*?\n\}", css, re.S).group(0)
-    assert "background: var(--scene-veil-narrow);" in footer and "linear-gradient" not in footer
-    assert "@media (min-width: 860px) {\n  .site-footer {\n    background: var(--scene-veil);" in css
-    # Сцена и механизм сборки прежние: на широком экране холст лишь сдвинут вправо
-    assert re.search(r"@media \(min-width: 1024px\) and \(min-aspect-ratio: 4/3\) \{\n  \.scene-canvas \{\n    transform: translateX\(", css)
 
 
 def test_font_weights_are_tokens():
@@ -886,49 +852,6 @@ def test_font_weights_are_tokens():
     weights = set(re.findall(r"font-weight: ([^;]+);", css))
     assert weights <= {"var(--fw-text)", "var(--fw-medium)", "var(--fw-strong)", "var(--fw-display)", "400 800"}, weights
 
-
-def test_scene_starts_assembled_rewinds_then_assembles_on_scroll():
-    js = SCRIPT.read_text(encoding="utf-8")
-    css = STYLE.read_text(encoding="utf-8")
-
-    # До загрузки кадров и в первом загруженном кадре — собранный стенд
-    assert 'url("../img/stand-video/1280/frame-127.webp")' in css_rule(css, ".scene-canvas")
-    assert "await load(frameAt(window.scrollY));" in js
-    # Плавность по положению прокрутки, кадр — из него; индикатор считается как раньше
-    assert "target = window.scrollY;" in js and "draw(frameAt(current));" in js
-    assert "updateGauge(p);" in js and "return Math.min(1, Math.max(0, window.scrollY / range));" in js
-
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node не установлен — расчёт кадров проверен только по исходному тексту")
-    body = re.search(r"\n    function frameAt\(y\) \{.*?\n    \}\n", js, re.S).group(0)
-    script = f"""
-      const count = 128, REWIND_SCREENS = {re.search(r"REWIND_SCREENS = ([0-9.]+)", js).group(1)};
-      const window = {{ innerHeight: 900 }}, root = {{ scrollHeight: 4287 }};
-      {body}
-      const range = root.scrollHeight - window.innerHeight;
-      const all = []; for (let y = 0; y <= range; y++) all.push(frameAt(y));
-      const steps = all.slice(1).map((f, i) => Math.abs(f - all[i]));
-      // Сборка начинается сразу за разборкой (675 px = 0,75 экрана) и идёт до низа страницы
-      const assembly = all.every((f, y) => y <= 675 || f === Math.round((y - 675) / (range - 675) * 127));
-      const firstOne = all.indexOf(1, 675);
-      const out = {{ top: frameAt(0), half: frameAt(337), turn: frameAt(675), firstOne,
-                    bottom: frameAt(range), past: frameAt(range + 500),
-                    maxStep: Math.max(...steps), zeros: all.filter((f) => f === 0).length, assembly }};
-      root.scrollHeight = 1500;  // короткая страница: разборка — не больше четверти прокрутки
-      out.shortTurn = frameAt(150); out.shortBottom = frameAt(600);
-      console.log(JSON.stringify(out));
-    """
-    result = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
-
-    assert result["top"] == 127                           # вверху — собранный стенд
-    assert result["half"] == 64 and result["turn"] == 0   # первые 0,75 экрана: 127 → 0
-    assert result["assembly"]                             # сразу за изломом — сборка до низа страницы
-    assert result["firstOne"] - 675 < 20                  # кадр 1 — через несколько пикселей после кадра 0
-    assert result["bottom"] == 127 and result["past"] == 127
-    assert result["maxStep"] == 1                         # только соседние кадры, без скачков
-    assert result["zeros"] < 20                           # пустая площадка — точка излома, без стоянки
-    assert result["shortTurn"] == 0 and result["shortBottom"] == 127
 
 
 def test_hero_secondary_button_can_open_the_request_form(content_dir):

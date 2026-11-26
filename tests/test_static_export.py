@@ -43,15 +43,17 @@ def test_pages_are_built_with_the_repository_base_path(built):
     assert not re.search(r'(?:href|src|data-[a-z-]+)="/(?!demo-repo/)', page)
     assert 'href="/demo-repo/portfolio"' in page and 'href="/demo-repo/static/css/style.css"' in page
     # Файлы, на которые ссылается страница, лежат в сборке по тем же путям
-    for ref in set(re.findall(r'"/demo-repo/((?:static|media)/[^"?#\s]+)', page)) - {"static/img/stand-video/1280/",
-                                                                                      "static/img/stand-video/960/"}:
+    for ref in set(re.findall(r'"/demo-repo/((?:static|media)/[^"?#\s]+)', page)):
         assert (out / ref).is_file(), ref
-    assert len(list((out / "static/img/stand-video/1280").glob("frame-*.webp"))) == 128
-    # Только нужное: видео 1020.mp4 страница не использует; из прежних кадров — лишь те, что служат
-    # фото демо-проектов тестовых данных, а не весь набор
+    # Видео первого экрана — сборка и петля с постерами; исходник сборки video.mp4 в сборку не попадает
+    assert not (out / "static/video/video.mp4").exists()
+    for name in ("assembly.mp4", "assembly-poster.webp", "pre-video.mp4", "pre-video-poster.webp"):
+        assert (out / "static/video" / name).is_file(), name
+    # Только нужное: видео 1020.mp4 и кадры прокрутки страница не использует; из прежних кадров — лишь те,
+    # что служат фото демо-проектов тестовых данных, а не весь набор
     assert not (out / "static/video/1020.mp4").exists() and not (out / "static/img/stand-1020").exists()
+    assert not (out / "static/img/stand-video").exists()
     assert len(list((out / "static/img/stand").glob("*.webp"))) < 160
-    assert (out / "static/video/pre-video.mp4").is_file()
 
 
 def test_sections_open_as_sheets_and_redirects_become_redirect_pages(built):
